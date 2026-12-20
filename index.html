@@ -117,7 +117,7 @@ function accueil(){
   const credit=S.factures.reduce((a,f)=>a+reste(f),0);
   const bas=S.produits.filter(p=>p.stock<=(p.seuil??2));
   const mois=S.mouvements.filter(x=>x.date.startsWith(m)).reduce((a,x)=>a+(x.type==='entree'?x.montant:-x.montant),0);
-  return `<h2>Bonjour, nous sommes le, ${fdate(t)}</h2>
+  return `<h2>Bonjour, nous sommes le ${fdate(t)}</h2>
   <div class="big">
    <button data-v="vente">Nouvelle vente<small>Produit, réparation ou installation</small></button>
    <button data-act="depense">Noter une dépense<small>Achat, loyer, transport…</small></button>
