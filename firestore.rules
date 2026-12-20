@@ -52,7 +52,10 @@ service cloud.firestore {
     }
 
     match /factures/{id} {
-      allow read, create, update: if membre();
+      allow read, create: if membre();
+      // seul le patron peut annuler une facture
+      allow update: if patron()
+        || (membre() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['annulee']));
       allow delete: if patron();
     }
 

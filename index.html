@@ -82,7 +82,9 @@ const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const toast=m=>{const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(t.h);t.h=setTimeout(()=>t.style.display='none',2500)};
 const byId=(c,id)=>S[c].find(x=>x.id===id);
 const paid=f=>(f.paiements||[]).reduce((a,p)=>a+(+p.montant||0),0);
-const reste=f=>Math.max(0,f.total-paid(f));
+const reste=f=>f.annulee?0:Math.max(0,f.total-paid(f));
+const pat=()=>typeof isP!=='function'||isP();
+const actives=()=>S.factures.filter(f=>!f.annulee);
 const dette=cid=>S.factures.filter(f=>f.client===cid).reduce((a,f)=>a+reste(f),0);
 
 // stockage : base Firebase (partagée entre les comptes, marche aussi sans connexion)
@@ -113,10 +115,12 @@ function del(c,id){
   if(c==='produits')fs.doc('achats/'+id).delete().catch(()=>{});
 }
 function stopAll(){unsub.forEach(f=>f());unsub=[]}
+let retryT=null;
+function retry(c,e){console.warn(c,e);clearTimeout(retryT);retryT=setTimeout(()=>{if(me?.role)listen()},4000)}
 function listen(){
   stopAll();
   const cols=['produits','clients','factures'].concat(isP()?['mouvements']:[]);
-  for(const c of cols)unsub.push(fs.collection(c).onSnapshot(s=>{S[c]=s.docs.map(d=>c==='produits'?{...d.data(),achat:ACH[d.id]}:d.data());render(1)},e=>console.warn(c,e)));
+  for(const c of cols)unsub.push(fs.collection(c).onSnapshot(s=>{S[c]=s.docs.map(d=>c==='produits'?{...d.data(),achat:ACH[d.id]}:d.data());render(1)},e=>retry(c,e)));
   if(isP()){
     unsub.push(fs.collection('achats').onSnapshot(s=>{ACH={};s.docs.forEach(d=>ACH[d.id]=d.data().achat);S.produits=S.produits.map(p=>({...p,achat:ACH[p.id]}));render(1)},()=>{}));
     unsub.push(fs.collection('users').onSnapshot(s=>{USERS=s.docs.map(d=>({uid:d.id,...d.data()}));render(1)},()=>{}));
@@ -131,6 +135,7 @@ function startFirebase(){
     user=u;me=null;dirty=false;loginMode='in';stopAll();meUnsub&&meUnsub();meUnsub=null;ACH={};USERS=[];for(const c of COLS)S[c]=[];
     if(u)meUnsub=fs.doc('users/'+u.uid).onSnapshot({includeMetadataChanges:true},d=>{
       if(!d.exists&&d.metadata.fromCache)return;
+      if(d.metadata.hasPendingWrites)return; // attendre la confirmation de la base
       const was=me?.role;
       me=!d.exists?{none:true}:d.data().actif===false?{off:true}:d.data();
       if(!isP()&&['accueil','caisse','bilan','comptes'].includes(view))view='vente';
@@ -187,7 +192,13 @@ function comptes(){
    <div class="row"><div><label for="u_nom">Nom</label><input id="u_nom"></div><div><label for="u_mail">Numéro de téléphone (ou e-mail)</label><input id="u_mail" type="text" inputmode="tel" autocapitalize="none" placeholder="Ex : 622 12 34 56"></div></div>
    <div class="row"><div><label for="u_pw">Mot de passe (6 caractères min.)</label><input id="u_pw" type="text" autocomplete="off"></div><div><label for="u_role">Rôle</label><select id="u_role"><option value="employe">Employé</option><option value="patron">Patron</option></select></div></div>
    <p class="mute">Employé : ventes, factures, clients et stock (sans prix d'achat). Il ne voit pas la caisse ni le bilan et ne peut rien supprimer. Internet nécessaire pour créer un compte.</p>
-   <button class="a" data-act="uadd">Créer le compte</button></div>`;
+   <button class="a" data-act="uadd">Créer le compte</button></div>
+  <div class="box" style="border:2px solid var(--bad)"><h3 style="margin-top:0;color:var(--bad)">Effacer les données</h3>
+   <table><tbody><tr><td>Factures, clients, caisse</td><td><b>Effacés</b></td></tr><tr><td>Comptes</td><td>Gardés</td></tr><tr><td>Produits et stock</td><td>Selon votre choix ci-dessous</td></tr></tbody></table>
+   <label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="rz_prod" checked style="width:24px;min-height:24px"> Garder les produits et le stock</label>
+   <label for="rz_txt">Pour confirmer, tapez EFFACER</label><input id="rz_txt" autocomplete="off" autocapitalize="characters">
+   <p class="mute">Conseil : téléchargez d'abord une copie depuis l'Accueil.</p>
+   <button class="d" data-act="reset">Effacer définitivement</button></div>`;
 }
 async function addUser(){
   const nom=$('u_nom').value.trim(),m=toId($('u_mail').value),p=$('u_pw').value,role=$('u_role').value;
@@ -202,6 +213,15 @@ async function addUser(){
 function pwDlg(){dlg(`<h3 style="margin-top:0">Mon compte</h3><p>${esc(me?.nom||'')} — ${esc(showId(user.email))}</p>
   <label for="pw_new">Nouveau mot de passe</label><input id="pw_new" type="password" autocomplete="new-password">
   <div class="row" style="margin-top:12px"><button class="p" data-act="pwsave">Changer le mot de passe</button><button class="d" data-act="logout">Se déconnecter</button><button data-act="close">Fermer</button></div>`)}
+
+async function resetData(){
+  if($('rz_txt').value.trim().toUpperCase()!=='EFFACER')return toast('Tapez EFFACER pour confirmer');
+  const keep=$('rz_prod').checked,cols=['factures','clients','mouvements'].concat(keep?[]:['produits','achats']);
+  let n=0;
+  for(const c of cols){const snap=await fs.collection(c).get();let b=fs.batch(),k=0;
+    for(const d of snap.docs){b.delete(d.ref);n++;if(++k===400){b.commit().catch(e=>toast(errMsg(e)));b=fs.batch();k=0}}
+    if(k)b.commit().catch(e=>toast(errMsg(e)))}
+  dirty=false;view='accueil';render();toast(n+' éléments effacés')}
 
 function nav(){const ok=user&&me?.role;$('acct').style.display=user?'':'none';$('acct').textContent=me?.nom||'Mon compte';
   if(!ok){$('nav').innerHTML='';return}
@@ -219,7 +239,7 @@ function render(soft){
 
 function accueil(){
   const t=today(),m=t.slice(0,7);
-  const ventesJ=S.factures.filter(f=>f.date===t).reduce((a,f)=>a+f.total,0);
+  const ventesJ=actives().filter(f=>f.date===t).reduce((a,f)=>a+f.total,0);
   const entJ=S.mouvements.filter(x=>x.date===t&&x.type==='entree').reduce((a,x)=>a+x.montant,0);
   const sorJ=S.mouvements.filter(x=>x.date===t&&x.type==='sortie').reduce((a,x)=>a+x.montant,0);
   const credit=S.factures.reduce((a,f)=>a+reste(f),0);
@@ -328,7 +348,7 @@ const garFin=(f,l)=>l.gar?(l.garU==='j'?addJ(f.date,+l.gar):addM(f.date,+l.gar))
 const garTxt=(f,l)=>l.gar?`Garantie ${l.gar} ${l.garU==='j'?'jour'+(l.gar>1?'s':''):'mois'} (jusqu'au ${fdate(garFin(f,l))})`:'';
 const ligneInfo=(f,l)=>[l.nom&&l.desc?l.desc:'',l.type==='produit'&&l.etat==='occasion'?'Occasion':l.type==='produit'&&l.etat==='neuf'?'Neuf':'',garTxt(f,l)].filter(Boolean).join(' · ');
 const T_LIB={produit:'Vente : ',reparation:'Réparation : ',installation:'Installation : '};
-function garEnCours(cid){const t=today(),o=[];for(const f of S.factures.filter(f=>f.client===cid)){for(const l of f.lignes){const e=garFin(f,l);if(e&&e>=t)o.push({f,l,e})}if(f.garantie){const e=addM(f.date,f.garantie);if(e>=t)o.push({f,l:{nom:'Toute la facture'},e})}}return o.sort((a,b)=>a.e.localeCompare(b.e))}
+function garEnCours(cid){const t=today(),o=[];for(const f of actives().filter(f=>f.client===cid)){for(const l of f.lignes){const e=garFin(f,l);if(e&&e>=t)o.push({f,l,e})}if(f.garantie){const e=addM(f.date,f.garantie);if(e>=t)o.push({f,l:{nom:'Toute la facture'},e})}}return o.sort((a,b)=>a.e.localeCompare(b.e))}
 
 // ---------- PDF + WHATSAPP ----------
 const nb=n=>Math.round(+n||0).toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g,' ')+' GNF';
@@ -378,22 +398,33 @@ function factures(){
   const l=[...S.factures].sort((a,b)=>b.num-a.num);
   return `<h2>Factures</h2><input id="q_f" placeholder="Rechercher un client ou un numéro…" data-filter="f">
   <table class="stack" id="t_f"><thead><tr><th>N°</th><th>Date</th><th>Client</th><th class="n">Total</th><th>État</th><th></th></tr></thead><tbody>
-  ${l.map(f=>{const r=reste(f),c=byId('clients',f.client);return `<tr data-s="${esc((f.num+' '+(c?.nom||'passage')).toLowerCase())}"><td>${f.num}</td><td>${fdate(f.date)}</td><td>${esc(c?.nom||'Client de passage')}</td><td class="n">${gnf(f.total)}</td><td>${r?`<span class="tag r">Doit ${gnf(r)}</span>`:'<span class="tag">Payée</span>'}</td><td><button data-act="inv" data-id="${f.id}">Voir</button> ${r?`<button class="p" data-act="pay" data-id="${f.id}">Paiement</button>`:''}</td></tr>`}).join('')}
+  ${l.map(f=>{const r=reste(f),c=byId('clients',f.client);return `<tr data-s="${esc((f.num+' '+(c?.nom||'passage')).toLowerCase())}"><td>${f.num}</td><td>${fdate(f.date)}</td><td>${esc(c?.nom||'Client de passage')}</td><td class="n">${gnf(f.total)}</td><td>${f.annulee?'<span class="tag" style="background:#777">Annulée</span>':r?`<span class="tag r">Doit ${gnf(r)}</span>`:'<span class="tag">Payée</span>'}</td><td><button data-act="inv" data-id="${f.id}">Voir</button> ${r?`<button class="p" data-act="pay" data-id="${f.id}">Paiement</button>`:''}</td></tr>`}).join('')}
   </tbody></table>${l.length?'':'<p class="mute">Aucune facture pour l\'instant.</p>'}`;
 }
 function showInv(id){
   const f=byId('factures',id),c=byId('clients',f.client),r=reste(f);
   const T={produit:'Vente : ',reparation:'Réparation : ',installation:'Installation : '};
-  dlg(`<div class="inv" id="invoice"><div class="hd"><div><b style="font-size:22px;color:#0b4fa8">Barry Frigoriste</b><br>Matoto Déviation, Conakry<br><small>Vente · Réparation · Installation</small></div><div style="text-align:right"><b>FACTURE N° ${f.num}</b><br>Date : ${fdate(f.date)}${f.modifie?`<br><small>Modifiée le ${fdate(f.modifie)}</small>`:''}</div></div>
+  dlg(`<div class="inv" id="invoice"><div class="hd"><div><b style="font-size:22px;color:#0b4fa8">Barry Frigoriste</b><br>Matoto Déviation, Conakry<br><small>Vente · Réparation · Installation</small></div><div style="text-align:right"><b>FACTURE N° ${f.num}</b>${f.annulee?`<br><b style="color:#c62828">ANNULÉE le ${fdate(f.annulee.date)}</b><br><small>par ${esc(f.annulee.par)}${f.annulee.motif?' – '+esc(f.annulee.motif):''}</small>`:''}<br>Date : ${fdate(f.date)}${f.modifie?`<br><small>Modifiée le ${fdate(f.modifie)}</small>`:''}</div></div>
   <p><b>Client :</b> ${esc(c?.nom||'Client de passage')}${c?.tel?' — '+esc(c.tel):''}</p>
   <table><thead><tr><th>Désignation</th><th class="n">Qté</th><th class="n">P.U.</th><th class="n">Montant</th></tr></thead><tbody>${f.lignes.map(l=>`<tr><td>${T[l.type]}${esc(l.nom||l.desc)}${ligneInfo(f,l)?`<br><small style="color:#555">${esc(ligneInfo(f,l))}</small>`:''}</td><td class="n">${l.qte}</td><td class="n">${gnf(l.prix)}</td><td class="n">${gnf(l.qte*l.prix)}</td></tr>`).join('')}</tbody></table>
   <p style="text-align:right;font-size:18px"><b>Total : ${gnf(f.total)}</b><br>Payé : ${gnf(paid(f))}<br>${r?`<b style="color:#c62828">Reste à payer : ${gnf(r)}</b>`:'<b style="color:#178a4a">Facture réglée</b>'}</p>
   ${f.garantie?`<p>Garantie : ${f.garantie} mois (jusqu'au ${fdate(addM(f.date,f.garantie))})</p>`:''}
   <p style="text-align:center;font-size:13px;color:#555">Merci de votre confiance !</p></div>
-  <div class="row np" style="margin-top:12px"><button class="p" data-act="print">Imprimer</button><button class="p" data-act="pdf" data-id="${f.id}">Envoyer en PDF</button><a class="btn" href="${esc(waLink(f))}" target="_blank" rel="noopener" style="background:#1f9d55;color:#fff;border-color:#1f9d55;text-align:center;text-decoration:none;display:flex;align-items:center;justify-content:center">WhatsApp au client</a><button class="a" data-act="editinv" data-id="${f.id}">Modifier</button><button data-act="close">Fermer</button></div>`);
+  <div class="row np" style="margin-top:12px"><button class="p" data-act="print">Imprimer</button><button class="p" data-act="pdf" data-id="${f.id}">Envoyer en PDF</button><a class="btn" href="${esc(waLink(f))}" target="_blank" rel="noopener" style="background:#1f9d55;color:#fff;border-color:#1f9d55;text-align:center;text-decoration:none;display:flex;align-items:center;justify-content:center">WhatsApp au client</a>${f.annulee?'':`<button class="a" data-act="editinv" data-id="${f.id}">Modifier</button>`}${!f.annulee&&pat()?`<button class="d" data-act="annulDlg" data-id="${f.id}">Annuler la facture</button>`:''}<button data-act="close">Fermer</button></div>`);
 }
 const addM=(d,m)=>{const x=new Date(d+'T12:00');x.setMonth(x.getMonth()+m);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')};
 function invText(f){const c=byId('clients',f.client);return `*Barry Frigoriste* – Matoto Déviation\nFacture N° ${f.num} du ${fdate(f.date)}\nClient : ${c?.nom||'Client de passage'}\n\n${f.lignes.map(l=>`- ${[l.nom,l.desc].filter(Boolean).join(' – ')} x${l.qte} : ${gnf(l.qte*l.prix)}`).join('\n')}\n\nTotal : ${gnf(f.total)}\nPayé : ${gnf(paid(f))}${reste(f)?`\nReste : ${gnf(reste(f))}`:''}\nMerci !`}
+function annulDlg(id){const f=byId('factures',id),p=paid(f);
+  dlg(`<h3 style="margin-top:0">Annuler la facture N° ${f.num} ?</h3>
+  <table><tbody><tr><td>Le stock</td><td>Les produits reviennent en stock</td></tr><tr><td>Le bilan</td><td>La facture ne compte plus</td></tr><tr><td>La facture</td><td>Reste visible, marquée ANNULÉE</td></tr></tbody></table>
+  <label for="an_motif">Motif</label><select id="an_motif"><option>Retour du client</option><option>Erreur de saisie</option><option>Facture en double</option><option>Test</option><option>Autre</option></select>
+  ${p?`<label style="display:flex;gap:10px;align-items:center;margin-top:12px"><input type="checkbox" id="an_remb" checked style="width:24px;min-height:24px"> Rendre ${gnf(p)} au client (sortie de caisse)</label>`:''}
+  <div class="row" style="margin-top:12px"><button class="d" data-act="annulOk" data-id="${id}">Oui, annuler la facture</button><button data-act="close">Non</button></div>`)}
+async function annuler(id){const f=byId('factures',id),p=paid(f),remb=$('an_remb')?.checked,motif=$('an_motif').value;
+  for(const l of f.lignes)if(l.type==='produit'&&l.ref){const pr=byId('produits',l.ref);if(pr)await save('produits',{...pr,stock:pr.stock+(+l.qte||0)})}
+  if(p&&remb)await save('mouvements',{id:uid(),date:today(),type:'sortie',cat:'Remboursement',libelle:'Annulation facture N° '+f.num,montant:p});
+  await save('factures',{...f,annulee:{date:today(),par:(typeof me!=='undefined'&&me?.nom)||'Patron',motif,rembourse:p&&remb?p:0}});
+  close();toast('Facture N° '+f.num+' annulée')}
 function payDlg(id){
   const f=byId('factures',id);
   dlg(`<h3 style="margin-top:0">Paiement – Facture N° ${f.num}</h3><p>Reste à payer : <b>${gnf(reste(f))}</b></p>
@@ -464,9 +495,9 @@ function mvDlg(type,keep){
 // ---------- BILAN ----------
 const coutL=l=>l.type==='produit'?(+l.qte||0)*(l.achat??byId('produits',l.ref)?.achat??0):0;
 function bilanMois(m){
-  const fs=S.factures.filter(f=>f.date.startsWith(m));
+  const fs=actives().filter(f=>f.date.startsWith(m));
   const ca=fs.reduce((a,f)=>a+f.total,0),cout=fs.reduce((a,f)=>a+f.lignes.reduce((b,l)=>b+coutL(l),0),0);
-  const dep=S.mouvements.filter(x=>x.type==='sortie'&&x.date.startsWith(m)&&x.cat!=='Achat marchandise').reduce((a,x)=>a+x.montant,0);
+  const dep=S.mouvements.filter(x=>x.type==='sortie'&&x.date.startsWith(m)&&x.cat!=='Achat marchandise'&&x.cat!=='Remboursement').reduce((a,x)=>a+x.montant,0);
   const achats=S.mouvements.filter(x=>x.type==='sortie'&&x.date.startsWith(m)&&x.cat==='Achat marchandise').reduce((a,x)=>a+x.montant,0);
   const recu=S.mouvements.filter(x=>x.type==='entree'&&x.date.startsWith(m)).reduce((a,x)=>a+x.montant,0);
   return {fs,ca,cout,marge:ca-cout,dep,achats,recu,benef:ca-cout-dep};
@@ -527,6 +558,7 @@ document.addEventListener('click',async e=>{
   if(a==='acct')pwDlg();
   if(a==='pwsave'){const p=$('pw_new').value;if(p.length<6)return toast('6 caractères minimum');try{await user.updatePassword(p);close();toast('Mot de passe changé')}catch(e){toast(e.code==='auth/requires-recent-login'?'Déconnectez-vous puis reconnectez-vous, et réessayez':errMsg(e))}}
   if(a==='uadd')addUser();
+  if(a==='reset')resetData();
   if(a==='urole'){const u=USERS.find(x=>x.uid===id);fs.doc('users/'+id).update({role:u.role==='patron'?'employe':'patron'}).catch(e=>toast(errMsg(e)))}
   if(a==='uact'){const u=USERS.find(x=>x.uid===id);fs.doc('users/'+id).update({actif:!u.actif}).catch(e=>toast(errMsg(e)))}
   if(a==='depense')mvDlg('sortie');
@@ -542,6 +574,8 @@ document.addEventListener('click',async e=>{
   if(a==='pay')payDlg(id);
   if(a==='print'){try{window.print()}catch(x){}toast("Si rien ne s'ouvre : ouvrez l'application en plein écran puis Imprimer")}
   if(a==='pdf')sendPdf(id);
+  if(a==='annulDlg')annulDlg(id);
+  if(a==='annulOk')annuler(id);
   if(a==='paysave'){const f=byId('factures',id),m=Math.min(+$('p_m').value||0,reste(f));if(m<=0)return toast('Montant invalide');await save('factures',{...f,paiements:[...(f.paiements||[]),{date:today(),montant:m}]});await save('mouvements',{id:uid(),date:today(),type:'entree',cat:'Paiement client',libelle:'Paiement facture N° '+f.num,montant:m});close();toast('Paiement enregistré')}
   if(a==='newclient')cliDlg();
   if(a==='cli')cliDlg(id);
