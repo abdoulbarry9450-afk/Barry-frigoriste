@@ -72,7 +72,7 @@ const CATS=['Congélateurs','Climatiseurs','Compresseurs','Pièces détachées']
 const COLS=['produits','clients','factures','mouvements'];
 const S={produits:[],clients:[],factures:[],mouvements:[]};
 const VIEWS=[['accueil','Accueil'],['vente','Nouvelle vente'],['factures','Factures'],['clients','Clients'],['produits','Stock'],['caisse','Caisse'],['bilan','Bilan']];
-let dirty=false,view='accueil',db=null,cart=[],vcli='',vgar='',editId='';
+let BQ={tel1:'',tel2:''},vpaye='',dirty=false,view='accueil',db=null,cart=[],vcli='',vgar='',editId='';
 const $=i=>document.getElementById(i);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const gnf=n=>Math.round(+n||0).toLocaleString('fr-FR')+' GNF';
@@ -121,6 +121,7 @@ function listen(){
   stopAll();
   const cols=['produits','clients','factures'].concat(isP()?['mouvements']:[]);
   for(const c of cols)unsub.push(fs.collection(c).onSnapshot(s=>{S[c]=s.docs.map(d=>c==='produits'?{...d.data(),achat:ACH[d.id]}:d.data());render(1)},e=>retry(c,e)));
+  unsub.push(fs.doc('meta/boutique').onSnapshot(d=>{if(!d.exists&&d.metadata.fromCache)return;BQ={tel1:'',tel2:'',...(d.data()||{})};render(1)},()=>{}));
   if(isP()){
     unsub.push(fs.collection('achats').onSnapshot(s=>{ACH={};s.docs.forEach(d=>ACH[d.id]=d.data().achat);S.produits=S.produits.map(p=>({...p,achat:ACH[p.id]}));render(1)},()=>{}));
     unsub.push(fs.collection('users').onSnapshot(s=>{USERS=s.docs.map(d=>({uid:d.id,...d.data()}));render(1)},()=>{}));
@@ -185,6 +186,7 @@ async function claim(){
 function comptes(){
   const R={patron:'Patron',employe:'Employé'};
   return `<h2>Comptes</h2>
+  <div class="box"><h3 style="margin-top:0">Contacts du magasin (sur les factures)</h3><div class="row"><div><label for="bq1">Téléphone 1</label><input id="bq1" type="tel" inputmode="tel" value="${esc(BQ.tel1)}" placeholder="6xx xx xx xx"></div><div><label for="bq2">Téléphone 2</label><input id="bq2" type="tel" inputmode="tel" value="${esc(BQ.tel2)}" placeholder="6xx xx xx xx"></div><button class="p" data-act="bqsave" style="flex:0 0 auto">Enregistrer</button></div></div>
   <table class="stack"><thead><tr><th>Nom</th><th>Identifiant</th><th>Rôle</th><th>État</th><th></th></tr></thead><tbody>
   ${USERS.sort((a,b)=>(a.nom||'').localeCompare(b.nom||'')).map(u=>`<tr><td><b>${esc(u.nom)}</b>${u.uid===user.uid?' <span class="mute">(vous)</span>':''}</td><td>${esc(showId(u.email))}</td><td>${R[u.role]||esc(u.role)}</td><td>${u.actif?'<span class="tag">Actif</span>':'<span class="tag r">Désactivé</span>'}</td><td>${u.uid===user.uid?'':`<button data-act="urole" data-id="${u.uid}">${u.role==='patron'?'Mettre Employé':'Mettre Patron'}</button> <button class="${u.actif?'d':''}" data-act="uact" data-id="${u.uid}">${u.actif?'Désactiver':'Réactiver'}</button>`}</td></tr>`).join('')}
   </tbody></table>
@@ -299,8 +301,8 @@ function vente(){
   </div>`).join('')}
   <button class="p" data-act="addline" style="width:100%">+ Ajouter un autre article</button></div>
   <div class="box"><div class="tot">Total : <span id="v_tot">0 GNF</span></div>
-   ${ed?`<p style="text-align:right">Déjà payé : <b>${gnf(paid(ed))}</b></p>`:''}
-   <div class="row"><div><label for="v_paye">${ed?'Nouveau paiement maintenant':'Montant payé maintenant'}</label><input id="v_paye" type="number" min="0" inputmode="numeric" placeholder="${ed?'0':'Tout payé'}"></div></div>
+   ${ed?`<h3 style="margin:4px 0">Paiements déjà reçus</h3>${(ed.paiements||[]).length?`<table><tbody>${ed.paiements.map((p,k)=>`<tr><td>${fdate(p.date)}</td><td class="n"><b>${gnf(p.montant)}</b></td><td class="n">${pat()?`<button data-act="payfix" data-i="${k}">Corriger</button>`:''}</td></tr>`).join('')}</tbody></table>`:'<p class="mute">Aucun.</p>'}`:''}
+   <div class="row"><div><label for="v_paye">${ed?'Nouveau paiement (en plus)':'Montant payé maintenant'}</label><input id="v_paye" type="number" min="0" inputmode="numeric" placeholder="${ed?'0':'Obligatoire'}" value="${esc(vpaye)}"></div><button data-act="toutpaye" style="flex:0 0 auto">Tout payé</button></div>
    <p class="mute" id="v_reste"></p>
    <button class="a" data-act="encaisser" style="width:100%;font-size:20px;min-height:56px;margin-top:8px">${ed?'Enregistrer les modifications':'Valider et faire la facture'}</button>
    ${ed?'<button data-act="cancelEdit" style="width:100%;margin-top:8px">Annuler la modification</button>':''}
@@ -312,17 +314,21 @@ function calc(){
   cart.forEach((l,i)=>{const e=$('st'+i);if(e)e.textContent=gnf((+l.qte||0)*(+l.prix||0))});
   $('v_tot').textContent=gnf(t);
   const ed=editId&&byId('factures',editId),deja=ed?paid(ed):0;
-  const v=$('v_paye').value,p=deja+(v===''?(ed?0:t):+v);
-  $('v_reste').textContent=p<t?`Crédit : le client restera devoir ${gnf(t-p)}`:p>t&&ed?`Attention : le client a déjà payé ${gnf(p-t)} de plus que le nouveau total.`:'';
+  const v=$('v_paye').value,p=deja+(+v||0);
+  $('v_reste').textContent=v===''&&!ed?'':p<t?`Reste à payer après validation : ${gnf(t-p)}`:p>t?(deja>t?`Le client a déjà payé ${gnf(deja-t)} de trop : corrigez le paiement ci-dessus.`:`Montant trop élevé de ${gnf(p-t)}.`):'Tout sera payé.';
   return t;
 }
-async function encaisser(){
+async function encaisser(ok){
   const lignes=cart.filter(l=>(l.type==='produit'?l.ref||(l.desc||'').trim():l.nom.trim())&&+l.qte>0);
   if(!lignes.length)return toast('Ajoutez au moins un article ou un service');
   const ed=editId&&byId('factures',editId),deja=ed?paid(ed):0;
   const cli=$('v_cli').value,total=lignes.reduce((a,l)=>a+l.qte*l.prix,0);
-  const v=$('v_paye').value,paye=Math.max(0,Math.min(total-deja,v===''?(ed?0:total):+v));
+  const v=$('v_paye').value;if(v===''&&!ed)return toast('Indiquez le montant payé, ou appuyez sur « Tout payé » (0 si rien)');
+  const paye=Math.max(0,Math.min(Math.max(0,total-deja),+v||0));
   if(!cli&&deja+paye<total)return toast('Un crédit doit être au nom d\'un client');
+  if(!ok){const cn=byId('clients',cli)?.nom||'Client de passage',r=Math.max(0,total-deja-paye);
+    return dlg(`<h3 style="margin-top:0">Vérifier avant d'enregistrer</h3><table><tbody><tr><td>Client</td><td class="n"><b>${esc(cn)}</b></td></tr><tr><td>Total</td><td class="n"><b>${gnf(total)}</b></td></tr>${ed?`<tr><td>Déjà payé</td><td class="n">${gnf(deja)}</td></tr>`:''}<tr><td>Payé maintenant</td><td class="n"><b>${gnf(paye)}</b></td></tr><tr><td>Reste à payer</td><td class="n"><b style="color:${r?'var(--bad)':'var(--ok)'}">${gnf(r)}</b></td></tr></tbody></table><div class="row" style="margin-top:12px"><button class="a" data-act="encOk">Confirmer</button><button data-act="close">Retour</button></div>`)}
+  close();
   for(const l of lignes)if(l.type==='produit'){const p=byId('produits',l.ref);l.nom=p?p.nom:''}
   // stock : on remet ce que l'ancienne facture avait pris, puis on retire le nouveau
   const delta={};
@@ -335,10 +341,10 @@ async function encaisser(){
   await save('factures',f);
   for(const [r,d] of Object.entries(delta)){const p=byId('produits',r);if(p&&d)await save('produits',{...p,stock:p.stock+d})}
   if(paye>0)await save('mouvements',{id:uid(),date:today(),type:'entree',cat:ed?'Paiement client':'Vente',libelle:(ed?'Paiement facture N° ':'Facture N° ')+n,montant:paye});
-  cart=[];vcli='';vgar='';editId='';go('factures');showInv(f.id);toast(ed?'Facture modifiée':'Facture enregistrée');
+  cart=[];vcli='';vgar='';vpaye='';editId='';go('factures');showInv(f.id);toast(ed?'Facture modifiée':'Facture enregistrée');
 }
 function editInv(id){
-  const f=byId('factures',id);editId=id;vcli=f.client||'';vgar=f.garantie||'';
+  const f=byId('factures',id);editId=id;vcli=f.client||'';vgar=f.garantie||'';vpaye='';
   cart=f.lignes.map(l=>({...l}));close();go('vente');
 }
 
@@ -347,6 +353,7 @@ const addJ=(d,n)=>{const x=new Date(d+'T12:00');x.setDate(x.getDate()+n);return 
 const garFin=(f,l)=>l.gar?(l.garU==='j'?addJ(f.date,+l.gar):addM(f.date,+l.gar)):'';
 const garTxt=(f,l)=>l.gar?`Garantie ${l.gar} ${l.garU==='j'?'jour'+(l.gar>1?'s':''):'mois'} (jusqu'au ${fdate(garFin(f,l))})`:'';
 const ligneInfo=(f,l)=>[l.nom&&l.desc?l.desc:'',l.type==='produit'&&l.etat==='occasion'?'Occasion':l.type==='produit'&&l.etat==='neuf'?'Neuf':'',garTxt(f,l)].filter(Boolean).join(' · ');
+const telsTxt=()=>[BQ.tel1,BQ.tel2].filter(Boolean).join(' / ');
 const T_LIB={produit:'Vente : ',reparation:'Réparation : ',installation:'Installation : '};
 function garEnCours(cid){const t=today(),o=[];for(const f of actives().filter(f=>f.client===cid)){for(const l of f.lignes){const e=garFin(f,l);if(e&&e>=t)o.push({f,l,e})}if(f.garantie){const e=addM(f.date,f.garantie);if(e>=t)o.push({f,l:{nom:'Toute la facture'},e})}}return o.sort((a,b)=>a.e.localeCompare(b.e))}
 
@@ -357,10 +364,10 @@ function makePdf(f){
   d.setFillColor(11,79,168);d.roundedRect(M,y-6,14,14,3,3,'F');d.setDrawColor(255);d.setLineWidth(.9);
   [[0,-5,0,5],[-4.3,-2.5,4.3,2.5],[-4.3,2.5,4.3,-2.5]].forEach(([a,b,e,g])=>d.line(M+7+a,y+1+b,M+7+e,y+1+g));d.setFillColor(240,122,26);d.circle(M+7,y+1,1.5,'F');
   d.setTextColor(11,79,168);d.setFont('helvetica','bold');d.setFontSize(18);d.text('Barry Frigoriste',M+18,y+1);
-  d.setTextColor(30);d.setFont('helvetica','normal');d.setFontSize(10);d.text('Matoto Déviation, Conakry',M+18,y+6);d.text('Vente · Réparation · Installation',M+18,y+10.5);
+  d.setTextColor(30);d.setFont('helvetica','normal');d.setFontSize(10);d.text('Matoto Déviation, Conakry',M+18,y+6);d.text('Vente · Réparation · Installation',M+18,y+10.5);if(telsTxt())d.text('Tél : '+telsTxt(),M+18,y+15);
   d.setFont('helvetica','bold');d.setFontSize(13);d.text('FACTURE N° '+f.num,W-M,y,{align:'right'});d.setFont('helvetica','normal');d.setFontSize(10);d.text('Date : '+fdate(f.date),W-M,y+6,{align:'right'});
   if(f.modifie)d.text('Modifiée le '+fdate(f.modifie),W-M,y+10.5,{align:'right'});
-  y+=17;d.setDrawColor(11,79,168);d.setLineWidth(.8);d.line(M,y,W-M,y);y+=9;
+  y+=(telsTxt()?21:17);d.setDrawColor(11,79,168);d.setLineWidth(.8);d.line(M,y,W-M,y);y+=9;
   d.setFont('helvetica','bold');d.setFontSize(11);d.text('Client :',M,y);d.setFont('helvetica','normal');d.text((c?.nom||'Client de passage')+(c?.tel?' — '+c.tel:''),M+16,y);y+=10;
   const X={q:110,pu:152,m:W-M};
   const head=()=>{d.setFont('helvetica','bold');d.setFontSize(9.5);d.text('Désignation',M,y);d.text('Qté',X.q,y,{align:'right'});d.text('P.U.',X.pu,y,{align:'right'});d.text('Montant',X.m,y,{align:'right'});y+=3;d.setDrawColor(200);d.setLineWidth(.3);d.line(M,y,W-M,y);y+=6};
@@ -390,7 +397,7 @@ async function sendPdf(id){
 }
 function waNum(t){let d=(t||'').replace(/\D/g,'');if(d.startsWith('00'))d=d.slice(2);if(d.length===9)d='224'+d;return d}
 function waLink(f){const c=byId('clients',f.client),n=waNum(c?.tel);
-  const msg=`Bonjour${c?.nom?' '+c.nom:''},\nvoici votre facture N° ${f.num} du ${fdate(f.date)} – Barry Frigoriste (Matoto Déviation).\n\n${f.lignes.map(l=>`- ${T_LIB[l.type]}${l.nom||l.desc} x${l.qte} : ${nb(l.qte*l.prix)}`+(garTxt(f,l)?` (${garTxt(f,l)})`:'')).join('\n')}\n\nTotal : ${nb(f.total)}\nPayé : ${nb(paid(f))}${reste(f)?`\nReste à payer : ${nb(reste(f))}`:''}\nMerci de votre confiance !`;
+  const msg=`Bonjour${c?.nom?' '+c.nom:''},\nvoici votre facture N° ${f.num} du ${fdate(f.date)} – Barry Frigoriste (Matoto Déviation${telsTxt()?', tél : '+telsTxt():''}).\n\n${f.lignes.map(l=>`- ${T_LIB[l.type]}${l.nom||l.desc} x${l.qte} : ${nb(l.qte*l.prix)}`+(garTxt(f,l)?` (${garTxt(f,l)})`:'')).join('\n')}\n\nTotal : ${nb(f.total)}\nPayé : ${nb(paid(f))}${reste(f)?`\nReste à payer : ${nb(reste(f))}`:''}\nMerci de votre confiance !`;
   return 'https://wa.me/'+n+'?text='+encodeURIComponent(msg)}
 
 // ---------- FACTURES ----------
@@ -404,7 +411,7 @@ function factures(){
 function showInv(id){
   const f=byId('factures',id),c=byId('clients',f.client),r=reste(f);
   const T={produit:'Vente : ',reparation:'Réparation : ',installation:'Installation : '};
-  dlg(`<div class="inv" id="invoice"><div class="hd"><div><b style="font-size:22px;color:#0b4fa8">Barry Frigoriste</b><br>Matoto Déviation, Conakry<br><small>Vente · Réparation · Installation</small></div><div style="text-align:right"><b>FACTURE N° ${f.num}</b>${f.annulee?`<br><b style="color:#c62828">ANNULÉE le ${fdate(f.annulee.date)}</b><br><small>par ${esc(f.annulee.par)}${f.annulee.motif?' – '+esc(f.annulee.motif):''}</small>`:''}<br>Date : ${fdate(f.date)}${f.modifie?`<br><small>Modifiée le ${fdate(f.modifie)}</small>`:''}</div></div>
+  dlg(`<div class="inv" id="invoice"><div class="hd"><div><b style="font-size:22px;color:#0b4fa8">Barry Frigoriste</b><br>Matoto Déviation, Conakry<br>${telsTxt()?'Tél : '+esc(telsTxt())+'<br>':''}<small>Vente · Réparation · Installation</small></div><div style="text-align:right"><b>FACTURE N° ${f.num}</b>${f.annulee?`<br><b style="color:#c62828">ANNULÉE le ${fdate(f.annulee.date)}</b><br><small>par ${esc(f.annulee.par)}${f.annulee.motif?' – '+esc(f.annulee.motif):''}</small>`:''}<br>Date : ${fdate(f.date)}${f.modifie?`<br><small>Modifiée le ${fdate(f.modifie)}</small>`:''}</div></div>
   <p><b>Client :</b> ${esc(c?.nom||'Client de passage')}${c?.tel?' — '+esc(c.tel):''}</p>
   <table><thead><tr><th>Désignation</th><th class="n">Qté</th><th class="n">P.U.</th><th class="n">Montant</th></tr></thead><tbody>${f.lignes.map(l=>`<tr><td>${T[l.type]}${esc(l.nom||l.desc)}${ligneInfo(f,l)?`<br><small style="color:#555">${esc(ligneInfo(f,l))}</small>`:''}</td><td class="n">${l.qte}</td><td class="n">${gnf(l.prix)}</td><td class="n">${gnf(l.qte*l.prix)}</td></tr>`).join('')}</tbody></table>
   <p style="text-align:right;font-size:18px"><b>Total : ${gnf(f.total)}</b><br>Payé : ${gnf(paid(f))}<br>${r?`<b style="color:#c62828">Reste à payer : ${gnf(r)}</b>`:'<b style="color:#178a4a">Facture réglée</b>'}</p>
@@ -497,7 +504,7 @@ const coutL=l=>l.type==='produit'?(+l.qte||0)*(l.achat??byId('produits',l.ref)?.
 function bilanMois(m){
   const fs=actives().filter(f=>f.date.startsWith(m));
   const ca=fs.reduce((a,f)=>a+f.total,0),cout=fs.reduce((a,f)=>a+f.lignes.reduce((b,l)=>b+coutL(l),0),0);
-  const dep=S.mouvements.filter(x=>x.type==='sortie'&&x.date.startsWith(m)&&x.cat!=='Achat marchandise'&&x.cat!=='Remboursement').reduce((a,x)=>a+x.montant,0);
+  const dep=S.mouvements.filter(x=>x.type==='sortie'&&x.date.startsWith(m)&&x.cat!=='Achat marchandise'&&x.cat!=='Remboursement'&&x.cat!=='Correction paiement').reduce((a,x)=>a+x.montant,0);
   const achats=S.mouvements.filter(x=>x.type==='sortie'&&x.date.startsWith(m)&&x.cat==='Achat marchandise').reduce((a,x)=>a+x.montant,0);
   const recu=S.mouvements.filter(x=>x.type==='entree'&&x.date.startsWith(m)).reduce((a,x)=>a+x.montant,0);
   return {fs,ca,cout,marge:ca-cout,dep,achats,recu,benef:ca-cout-dep};
@@ -559,17 +566,26 @@ document.addEventListener('click',async e=>{
   if(a==='pwsave'){const p=$('pw_new').value;if(p.length<6)return toast('6 caractères minimum');try{await user.updatePassword(p);close();toast('Mot de passe changé')}catch(e){toast(e.code==='auth/requires-recent-login'?'Déconnectez-vous puis reconnectez-vous, et réessayez':errMsg(e))}}
   if(a==='uadd')addUser();
   if(a==='reset')resetData();
+  if(a==='bqsave'){BQ={tel1:$('bq1').value.trim(),tel2:$('bq2').value.trim()};fs.doc('meta/boutique').set(BQ).catch(e=>toast(errMsg(e)));dirty=false;toast('Contacts enregistrés');render()}
   if(a==='urole'){const u=USERS.find(x=>x.uid===id);fs.doc('users/'+id).update({role:u.role==='patron'?'employe':'patron'}).catch(e=>toast(errMsg(e)))}
   if(a==='uact'){const u=USERS.find(x=>x.uid===id);fs.doc('users/'+id).update({actif:!u.actif}).catch(e=>toast(errMsg(e)))}
   if(a==='depense')mvDlg('sortie');
   if(a==='entree')mvDlg('entree');
   if(a==='addline'){cart.push(newLine());render()}
-  if(a==='cancelEdit'){cart=[];vcli='';vgar='';editId='';go('factures')}
+  if(a==='cancelEdit'){cart=[];vcli='';vgar='';vpaye='';editId='';go('factures')}
   if(a==='editinv')editInv(id);
   if(a==='mvadd'){mvL.push({lib:'',mt:''});mvDlg(0,1)}
   if(a==='mvrm'){mvL.splice(+b.dataset.i,1);mvDlg(0,1)}
   if(a==='rmline'){cart.splice(+b.dataset.i,1);render()}
   if(a==='encaisser')encaisser();
+  if(a==='encOk')encaisser(true);
+  if(a==='toutpaye'){const ed=editId&&byId('factures',editId);vpaye=String(Math.max(0,calc()-(ed?paid(ed):0)));$('v_paye').value=vpaye;calc()}
+  if(a==='payfix'){const f=byId('factures',editId),k=+b.dataset.i,p=f.paiements[k];dlg(`<h3 style="margin-top:0">Corriger le paiement du ${fdate(p.date)}</h3><label for="pf_m">Montant réellement reçu</label><input id="pf_m" type="number" min="0" inputmode="numeric" value="${p.montant}"><p class="mute">Mettre 0 pour supprimer ce paiement. La caisse est corrigée automatiquement.</p><div class="row"><button class="a" data-act="payfixOk" data-i="${k}">Enregistrer</button><button data-act="close">Annuler</button></div>`)}
+  if(a==='payfixOk'){const f=byId('factures',editId),k=+b.dataset.i,old=+f.paiements[k].montant||0,nv=Math.max(0,+$('pf_m').value||0),dl=nv-old;
+    const pays=f.paiements.map((p,j)=>j===k?{...p,montant:nv}:p).filter(p=>p.montant>0);close();
+    await save('factures',{...f,paiements:pays,modifie:today()});
+    if(dl)await save('mouvements',{id:uid(),date:today(),type:dl>0?'entree':'sortie',cat:'Correction paiement',libelle:'Correction paiement facture N° '+f.num,montant:Math.abs(dl)});
+    render();toast('Paiement corrigé')}
   if(a==='inv')showInv(id);
   if(a==='pay')payDlg(id);
   if(a==='print'){try{window.print()}catch(x){}toast("Si rien ne s'ouvre : ouvrez l'application en plein écran puis Imprimer")}
@@ -595,7 +611,7 @@ document.addEventListener('input',e=>{
     if(t.dataset.f==='ref'){const p=byId('produits',t.value);if(p)l.prix=byId('clients',vcli)?.tech&&p.tech?p.tech:p.vente;render();return}
     if(t.dataset.f==='type'){l.ref='';l.nom='';l.prix=0;render();return}
     calc()}
-  if(t.id==='v_paye')calc();
+  if(t.id==='v_paye'){vpaye=t.value;calc()}
   if(t.id==='v_gar')vgar=t.value;
   if(t.dataset.ml!==undefined){mvL[+t.dataset.ml][t.dataset.f]=t.value;$('m_tot').textContent=gnf(mvL.reduce((a,l)=>a+(+l.mt||0),0))}
   if(t.id==='v_cli'){vcli=t.value;const tc=byId('clients',vcli)?.tech;cart.forEach(l=>{const p=l.type==='produit'&&byId('produits',l.ref);if(p)l.prix=tc&&p.tech?p.tech:p.vente});render()}

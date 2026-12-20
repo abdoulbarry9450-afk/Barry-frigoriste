@@ -22,6 +22,12 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'patron';
     }
 
+    // contacts du magasin affichés sur les factures
+    match /meta/boutique {
+      allow read: if membre();
+      allow write: if patron();
+    }
+
     match /users/{uid} {
       allow read: if request.auth != null && (request.auth.uid == uid || patron());
       allow create: if patron()
