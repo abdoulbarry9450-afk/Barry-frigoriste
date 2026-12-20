@@ -88,6 +88,13 @@ const dette=cid=>S.factures.filter(f=>f.client===cid).reduce((a,f)=>a+reste(f),0
 const CFG={apiKey:"AIzaSyCJEOY8z1tPzPbD6xulRJk4H2GAdBOXiU8",authDomain:"barry-frigoriste.firebaseapp.com",projectId:"barry-frigoriste",storageBucket:"barry-frigoriste.firebasestorage.app",messagingSenderId:"883753359647",appId:"1:883753359647:web:81caa564aee185eb67382a"};
 let user=null,me=null,meUnsub=null,unsub=[],ACH={},USERS=[],loginMode='in',fbOk=false,fs=null,auth=null;
 const isP=()=>me?.role==='patron';
+let ownerExists=null;
+// numéro de téléphone -> identifiant interne (pas d'SMS, pas d'e-mail)
+const TEL='@tel.barry.gn';
+function toId(v){v=(v||'').trim().toLowerCase();const d=v.replace(/[\s.+()-]/g,'');
+  if(/^\d{8,15}$/.test(d))return (d.length===12&&d.startsWith('224')?d.slice(3):d.startsWith('00224')?d.slice(5):d)+TEL;return v}
+const showId=e=>(e||'').endsWith(TEL)?e.slice(0,-TEL.length).replace(/(\d{3})(\d{2})(\d{2})(\d{2})$/,'$1 $2 $3 $4'):(e||'');
+function checkOwner(){if(!fs)return;fs.doc('meta/owner').get().then(d=>{ownerExists=d.exists;render(1)}).catch(()=>{})}
 const errMsg=e=>e?.code==='permission-denied'?"Action réservée au patron":"Erreur : "+(e?.message||e);
 function lsLoad(){}function lsSave(){}
 const strip=(c,o)=>{if(c!=='produits')return o;const {achat,...r}=o;return r};
@@ -120,7 +127,7 @@ function startFirebase(){
   if(location.hostname==='localhost'&&location.search.includes('emu')){auth.useEmulator('http://localhost:9099');fs.useEmulator('localhost',8080)}
   fs.enablePersistence({synchronizeTabs:true}).catch(()=>{});
   auth.onAuthStateChanged(u=>{
-    user=u;me=null;dirty=false;stopAll();meUnsub&&meUnsub();meUnsub=null;ACH={};USERS=[];for(const c of COLS)S[c]=[];
+    user=u;me=null;dirty=false;loginMode='in';stopAll();meUnsub&&meUnsub();meUnsub=null;ACH={};USERS=[];for(const c of COLS)S[c]=[];
     if(u)meUnsub=fs.doc('users/'+u.uid).onSnapshot({includeMetadataChanges:true},d=>{
       if(!d.exists&&d.metadata.fromCache)return;
       const was=me?.role;
@@ -130,6 +137,7 @@ function startFirebase(){
       if(!me.role)stopAll();
       render();
     },()=>{me={none:true};render()});
+    if(!u)checkOwner();
     render();
   });
 }
@@ -139,32 +147,32 @@ function gate(){
   if(!fbOk)return '';
   if(!user)return `<div class="box" style="max-width:460px;margin:24px auto"><h2>${loginMode==='in'?'Connexion':'Créer le compte du patron'}</h2>
    ${loginMode==='up'?'<label for="l_nom">Votre nom</label><input id="l_nom" autocomplete="name">':''}
-   <label for="l_mail">Identifiant (e-mail)</label><input id="l_mail" type="email" autocomplete="username" inputmode="email">
+   <label for="l_mail">Numéro de téléphone (ou e-mail)</label><input id="l_mail" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Ex : 622 12 34 56">
    <label for="l_pw">Mot de passe</label><input id="l_pw" type="password" autocomplete="${loginMode==='in'?'current-password':'new-password'}">
    <p class="mute" id="l_err" style="color:var(--bad)"></p>
    <button class="a" data-act="${loginMode==='in'?'login':'signup'}" style="width:100%;font-size:19px;min-height:52px">${loginMode==='in'?'Se connecter':'Créer le compte'}</button>
-   <p style="text-align:center"><button data-act="lmode" style="border:0;background:none;color:var(--blue);text-decoration:underline">${loginMode==='in'?'Première utilisation : créer le compte du patron':'Retour à la connexion'}</button></p></div>`;
+   ${loginMode==='in'&&ownerExists!==false?'':`<p style="text-align:center"><button data-act="lmode" style="border:0;background:none;color:var(--blue);text-decoration:underline">${loginMode==='in'?'Première utilisation : créer le compte du patron':'Retour à la connexion'}</button></p>`}</div>`;
   if(!me)return '<p>Chargement du compte…</p>';
   if(me.off)return `<div class="box"><h2>Compte désactivé</h2><p>Demandez au patron de réactiver votre compte.</p><button data-act="logout">Se déconnecter</button></div>`;
-  if(me.none)return `<div class="box"><h2>Compte pas encore autorisé</h2><p>Connecté avec <b>${esc(user.email)}</b>.</p>
+  if(me.none)return `<div class="box"><h2>Compte pas encore autorisé</h2><p>Connecté avec <b>${esc(showId(user.email))}</b>.</p>
    <p>Si vous êtes le patron et que c'est la toute première utilisation, appuyez ci-dessous. Sinon, demandez au patron de vous ajouter.</p>
-   <div class="row"><button class="a" data-act="claim">Je suis le patron (première fois)</button><button data-act="logout">Se déconnecter</button></div></div>`;
+   <div class="row">${ownerExists?'':'<button class="a" data-act="claim">Je suis le patron (première fois)</button>'}<button data-act="logout">Se déconnecter</button></div></div>`;
   return null;
 }
 async function doLogin(up){
-  const m=$('l_mail').value.trim(),p=$('l_pw').value,err=t=>$('l_err').textContent=t;
+  const m=toId($('l_mail').value),p=$('l_pw').value,err=t=>$('l_err').textContent=t;
   if(!m||!p)return err('Remplissez l\'identifiant et le mot de passe.');
   if(!navigator.onLine)return err('La première connexion demande internet.');
   try{
     if(up){if(p.length<6)return err('Mot de passe : 6 caractères minimum.');window._nom=$('l_nom').value.trim();await auth.createUserWithEmailAndPassword(m,p)}
     else await auth.signInWithEmailAndPassword(m,p);
-  }catch(e){err({'auth/invalid-credential':'Identifiant ou mot de passe incorrect.','auth/wrong-password':'Mot de passe incorrect.','auth/user-not-found':'Identifiant inconnu.','auth/email-already-in-use':'Ce compte existe déjà : connectez-vous.','auth/invalid-email':'Identifiant invalide (exemple : papa@barry.gn).','auth/too-many-requests':'Trop d\'essais. Attendez quelques minutes.','auth/network-request-failed':'Pas de connexion internet.'}[e.code]||e.message)}
+  }catch(e){err({'auth/invalid-credential':'Identifiant ou mot de passe incorrect.','auth/wrong-password':'Mot de passe incorrect.','auth/user-not-found':'Identifiant inconnu.','auth/email-already-in-use':'Ce compte existe déjà : connectez-vous.','auth/invalid-email':'Numéro ou e-mail invalide.','auth/too-many-requests':'Trop d\'essais. Attendez quelques minutes.','auth/network-request-failed':'Pas de connexion internet.'}[e.code]||e.message)}
 }
 async function claim(){
   const b=fs.batch();
-  b.set(fs.doc('users/'+user.uid),{nom:window._nom||user.email.split('@')[0],email:user.email,role:'patron',actif:true});
+  b.set(fs.doc('users/'+user.uid),{nom:window._nom||showId(user.email),email:user.email,role:'patron',actif:true});
   b.set(fs.doc('meta/owner'),{uid:user.uid});
-  try{await b.commit();toast('Vous êtes le patron')}catch(e){toast('Un patron existe déjà : demandez-lui de vous ajouter.')}
+  try{await b.commit();ownerExists=true;toast('Vous êtes le patron')}catch(e){ownerExists=true;render();toast('Un patron existe déjà : demandez-lui de vous ajouter.')}
 }
 
 // ---------- COMPTES (patron) ----------
@@ -172,25 +180,25 @@ function comptes(){
   const R={patron:'Patron',employe:'Employé'};
   return `<h2>Comptes</h2>
   <table class="stack"><thead><tr><th>Nom</th><th>Identifiant</th><th>Rôle</th><th>État</th><th></th></tr></thead><tbody>
-  ${USERS.sort((a,b)=>(a.nom||'').localeCompare(b.nom||'')).map(u=>`<tr><td><b>${esc(u.nom)}</b>${u.uid===user.uid?' <span class="mute">(vous)</span>':''}</td><td>${esc(u.email)}</td><td>${R[u.role]||esc(u.role)}</td><td>${u.actif?'<span class="tag">Actif</span>':'<span class="tag r">Désactivé</span>'}</td><td>${u.uid===user.uid?'':`<button data-act="urole" data-id="${u.uid}">${u.role==='patron'?'Mettre Employé':'Mettre Patron'}</button> <button class="${u.actif?'d':''}" data-act="uact" data-id="${u.uid}">${u.actif?'Désactiver':'Réactiver'}</button>`}</td></tr>`).join('')}
+  ${USERS.sort((a,b)=>(a.nom||'').localeCompare(b.nom||'')).map(u=>`<tr><td><b>${esc(u.nom)}</b>${u.uid===user.uid?' <span class="mute">(vous)</span>':''}</td><td>${esc(showId(u.email))}</td><td>${R[u.role]||esc(u.role)}</td><td>${u.actif?'<span class="tag">Actif</span>':'<span class="tag r">Désactivé</span>'}</td><td>${u.uid===user.uid?'':`<button data-act="urole" data-id="${u.uid}">${u.role==='patron'?'Mettre Employé':'Mettre Patron'}</button> <button class="${u.actif?'d':''}" data-act="uact" data-id="${u.uid}">${u.actif?'Désactiver':'Réactiver'}</button>`}</td></tr>`).join('')}
   </tbody></table>
   <div class="box"><h3 style="margin-top:0">Ajouter un compte</h3>
-   <div class="row"><div><label for="u_nom">Nom</label><input id="u_nom"></div><div><label for="u_mail">Identifiant (e-mail)</label><input id="u_mail" type="email" inputmode="email" placeholder="employe@barry.gn"></div></div>
+   <div class="row"><div><label for="u_nom">Nom</label><input id="u_nom"></div><div><label for="u_mail">Numéro de téléphone (ou e-mail)</label><input id="u_mail" type="text" inputmode="tel" autocapitalize="none" placeholder="Ex : 622 12 34 56"></div></div>
    <div class="row"><div><label for="u_pw">Mot de passe (6 caractères min.)</label><input id="u_pw" type="text" autocomplete="off"></div><div><label for="u_role">Rôle</label><select id="u_role"><option value="employe">Employé</option><option value="patron">Patron</option></select></div></div>
    <p class="mute">Employé : ventes, factures, clients et stock (sans prix d'achat). Il ne voit pas la caisse ni le bilan et ne peut rien supprimer. Internet nécessaire pour créer un compte.</p>
    <button class="a" data-act="uadd">Créer le compte</button></div>`;
 }
 async function addUser(){
-  const nom=$('u_nom').value.trim(),m=$('u_mail').value.trim(),p=$('u_pw').value,role=$('u_role').value;
-  if(!nom||!m||p.length<6)return toast('Nom, identifiant et mot de passe (6 caractères) obligatoires');
+  const nom=$('u_nom').value.trim(),m=toId($('u_mail').value),p=$('u_pw').value,role=$('u_role').value;
+  if(!nom||!m||p.length<6)return toast('Nom, numéro et mot de passe (6 caractères) obligatoires');
   if(!navigator.onLine)return toast('Internet nécessaire pour créer un compte');
   let sec=firebase.apps.find(a=>a.name==='sec');if(!sec){sec=firebase.initializeApp(CFG,'sec');if(location.hostname==='localhost'&&location.search.includes('emu'))sec.auth().useEmulator('http://localhost:9099')}
   try{const c=await sec.auth().createUserWithEmailAndPassword(m,p);
     await fs.doc('users/'+c.user.uid).set({nom,email:m,role,actif:true});await sec.auth().signOut();
-    toast('Compte créé : donnez l\'identifiant et le mot de passe à '+nom);dirty=false;render()}
-  catch(e){toast(e.code==='auth/email-already-in-use'?'Cet identifiant existe déjà':e.code==='auth/invalid-email'?'Identifiant invalide (exemple : nom@barry.gn)':errMsg(e))}
+    toast('Compte créé : donnez le numéro '+showId(m)+' et le mot de passe à '+nom);dirty=false;render()}
+  catch(e){toast(e.code==='auth/email-already-in-use'?'Ce numéro a déjà un compte':e.code==='auth/invalid-email'?'Numéro ou e-mail invalide':errMsg(e))}
 }
-function pwDlg(){dlg(`<h3 style="margin-top:0">Mon compte</h3><p>${esc(me?.nom||'')} — ${esc(user.email)}</p>
+function pwDlg(){dlg(`<h3 style="margin-top:0">Mon compte</h3><p>${esc(me?.nom||'')} — ${esc(showId(user.email))}</p>
   <label for="pw_new">Nouveau mot de passe</label><input id="pw_new" type="password" autocomplete="new-password">
   <div class="row" style="margin-top:12px"><button class="p" data-act="pwsave">Changer le mot de passe</button><button class="d" data-act="logout">Se déconnecter</button><button data-act="close">Fermer</button></div>`)}
 

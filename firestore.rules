@@ -16,7 +16,7 @@ service cloud.firestore {
 
     // Premier patron : une seule fois, quand aucun patron n'existe encore
     match /meta/owner {
-      allow read: if request.auth != null;
+      allow read: if true; // dit seulement si un patron existe déjà
       allow create: if request.auth != null
         && request.resource.data.uid == request.auth.uid
         && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'patron';
