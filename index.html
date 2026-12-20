@@ -83,6 +83,9 @@ const toast=m=>{const t=$('toast');t.textContent=m;t.style.display='block';clear
 const byId=(c,id)=>S[c].find(x=>x.id===id);
 const paid=f=>(f.paiements||[]).reduce((a,p)=>a+(+p.montant||0),0);
 const reste=f=>f.annulee?0:Math.max(0,f.total-paid(f));
+const num=v=>+String(v??'').replace(/\D/g,'')||0;
+const fmtN=v=>{const d=String(v??'').replace(/\D/g,'');return d?(+d).toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g,' '):''};
+const fmtTel=v=>{let d=String(v??'').replace(/\D/g,'');if(d.startsWith('00224'))d=d.slice(5);else if(d.startsWith('224'))d=d.slice(3);d=d.slice(0,9);return d.replace(/^(\d{3})(\d{0,2})(\d{0,2})(\d{0,2}).*/,(m,a,b,c,e)=>[a,b,c,e].filter(Boolean).join(' '))||d};
 const pat=()=>typeof isP!=='function'||isP();
 const actives=()=>S.factures.filter(f=>!f.annulee);
 const dette=cid=>S.factures.filter(f=>f.client===cid).reduce((a,f)=>a+reste(f),0);
@@ -186,7 +189,7 @@ async function claim(){
 function comptes(){
   const R={patron:'Patron',employe:'Employé'};
   return `<h2>Comptes</h2>
-  <div class="box"><h3 style="margin-top:0">Contacts du magasin (sur les factures)</h3><div class="row"><div><label for="bq1">Téléphone 1</label><input id="bq1" type="tel" inputmode="tel" value="${esc(BQ.tel1)}" placeholder="6xx xx xx xx"></div><div><label for="bq2">Téléphone 2</label><input id="bq2" type="tel" inputmode="tel" value="${esc(BQ.tel2)}" placeholder="6xx xx xx xx"></div><button class="p" data-act="bqsave" style="flex:0 0 auto">Enregistrer</button></div></div>
+  <div class="box"><h3 style="margin-top:0">Contacts du magasin (sur les factures)</h3><div class="row"><div><label for="bq1">Téléphone 1</label><input id="bq1" class="telf" type="tel" inputmode="numeric" maxlength="12" value="${esc(fmtTel(BQ.tel1))}" placeholder="6xx xx xx xx"></div><div><label for="bq2">Téléphone 2</label><input id="bq2" class="telf" type="tel" inputmode="numeric" maxlength="12" value="${esc(fmtTel(BQ.tel2))}" placeholder="6xx xx xx xx"></div><button class="p" data-act="bqsave" style="flex:0 0 auto">Enregistrer</button></div></div>
   <table class="stack"><thead><tr><th>Nom</th><th>Identifiant</th><th>Rôle</th><th>État</th><th></th></tr></thead><tbody>
   ${USERS.sort((a,b)=>(a.nom||'').localeCompare(b.nom||'')).map(u=>`<tr><td><b>${esc(u.nom)}</b>${u.uid===user.uid?' <span class="mute">(vous)</span>':''}</td><td>${esc(showId(u.email))}</td><td>${R[u.role]||esc(u.role)}</td><td>${u.actif?'<span class="tag">Actif</span>':'<span class="tag r">Désactivé</span>'}</td><td>${u.uid===user.uid?'':`<button data-act="urole" data-id="${u.uid}">${u.role==='patron'?'Mettre Employé':'Mettre Patron'}</button> <button class="${u.actif?'d':''}" data-act="uact" data-id="${u.uid}">${u.actif?'Désactiver':'Réactiver'}</button>`}</td></tr>`).join('')}
   </tbody></table>
@@ -295,14 +298,14 @@ function vente(){
     ${l.type==='produit'?`<div style="flex:0 1 120px"><label>État</label><select data-l="${i}" data-f="etat"><option value="neuf" ${l.etat!=='occasion'?'selected':''}>Neuf</option><option value="occasion" ${l.etat==='occasion'?'selected':''}>Occasion</option></select></div>`:''}
     <div style="flex:0 1 150px"><label>Garantie</label><div style="display:flex;gap:4px"><input type="number" min="0" inputmode="numeric" data-l="${i}" data-f="gar" value="${l.gar||''}" placeholder="0" style="flex:1"><select data-l="${i}" data-f="garU" style="flex:1.3"><option value="j" ${l.garU==='j'?'selected':''}>jours</option><option value="m" ${l.garU!=='j'?'selected':''}>mois</option></select></div></div>
     <div style="flex:0 1 80px"><label>Qté</label><input type="number" min="1" inputmode="numeric" data-l="${i}" data-f="qte" value="${l.qte}"></div>
-    <div style="flex:1 1 130px"><label>Prix unitaire</label><input type="number" min="0" inputmode="numeric" data-l="${i}" data-f="prix" value="${l.prix||''}"></div>
+    <div style="flex:1 1 130px"><label>Prix unitaire</label><input class="mt" type="text" inputmode="numeric" autocomplete="off" data-l="${i}" data-f="prix" value="${fmtN(l.prix)}"></div>
     <div style="flex:1 1 130px;text-align:right"><label>Montant</label><b id="st${i}" style="display:block;font-size:18px;padding:8px 0">${gnf(l.qte*l.prix)}</b></div>
     <button class="d" data-act="rmline" data-i="${i}" style="flex:0 0 auto" aria-label="Retirer l'article">✕</button>
   </div>`).join('')}
   <button class="p" data-act="addline" style="width:100%">+ Ajouter un autre article</button></div>
   <div class="box"><div class="tot">Total : <span id="v_tot">0 GNF</span></div>
    ${ed?`<h3 style="margin:4px 0">Paiements déjà reçus</h3>${(ed.paiements||[]).length?`<table><tbody>${ed.paiements.map((p,k)=>`<tr><td>${fdate(p.date)}</td><td class="n"><b>${gnf(p.montant)}</b></td><td class="n">${pat()?`<button data-act="payfix" data-i="${k}">Corriger</button>`:''}</td></tr>`).join('')}</tbody></table>`:'<p class="mute">Aucun.</p>'}`:''}
-   <div class="row"><div><label for="v_paye">${ed?'Nouveau paiement (en plus)':'Montant payé maintenant'}</label><input id="v_paye" type="number" min="0" inputmode="numeric" placeholder="${ed?'0':'Obligatoire'}" value="${esc(vpaye)}"></div><button data-act="toutpaye" style="flex:0 0 auto">Tout payé</button></div>
+   <div class="row"><div><label for="v_paye">${ed?'Nouveau paiement (en plus)':'Montant payé maintenant'}</label><input id="v_paye" class="mt" type="text" inputmode="numeric" autocomplete="off" placeholder="${ed?'0':'Obligatoire'}" value="${fmtN(vpaye)}"></div><button data-act="toutpaye" style="flex:0 0 auto">Tout payé</button></div>
    <p class="mute" id="v_reste"></p>
    <button class="a" data-act="encaisser" style="width:100%;font-size:20px;min-height:56px;margin-top:8px">${ed?'Enregistrer les modifications':'Valider et faire la facture'}</button>
    ${ed?'<button data-act="cancelEdit" style="width:100%;margin-top:8px">Annuler la modification</button>':''}
@@ -314,7 +317,7 @@ function calc(){
   cart.forEach((l,i)=>{const e=$('st'+i);if(e)e.textContent=gnf((+l.qte||0)*(+l.prix||0))});
   $('v_tot').textContent=gnf(t);
   const ed=editId&&byId('factures',editId),deja=ed?paid(ed):0;
-  const v=$('v_paye').value,p=deja+(+v||0);
+  const v=$('v_paye').value,p=deja+num(v);
   $('v_reste').textContent=v===''&&!ed?'':p<t?`Reste à payer après validation : ${gnf(t-p)}`:p>t?(deja>t?`Le client a déjà payé ${gnf(deja-t)} de trop : corrigez le paiement ci-dessus.`:`Montant trop élevé de ${gnf(p-t)}.`):'Tout sera payé.';
   return t;
 }
@@ -324,7 +327,7 @@ async function encaisser(ok){
   const ed=editId&&byId('factures',editId),deja=ed?paid(ed):0;
   const cli=$('v_cli').value,total=lignes.reduce((a,l)=>a+l.qte*l.prix,0);
   const v=$('v_paye').value;if(v===''&&!ed)return toast('Indiquez le montant payé, ou appuyez sur « Tout payé » (0 si rien)');
-  const paye=Math.max(0,Math.min(Math.max(0,total-deja),+v||0));
+  const paye=Math.max(0,Math.min(Math.max(0,total-deja),num(v)));
   if(!cli&&deja+paye<total)return toast('Un crédit doit être au nom d\'un client');
   if(!ok){const cn=byId('clients',cli)?.nom||'Client de passage',r=Math.max(0,total-deja-paye);
     return dlg(`<h3 style="margin-top:0">Vérifier avant d'enregistrer</h3><table><tbody><tr><td>Client</td><td class="n"><b>${esc(cn)}</b></td></tr><tr><td>Total</td><td class="n"><b>${gnf(total)}</b></td></tr>${ed?`<tr><td>Déjà payé</td><td class="n">${gnf(deja)}</td></tr>`:''}<tr><td>Payé maintenant</td><td class="n"><b>${gnf(paye)}</b></td></tr><tr><td>Reste à payer</td><td class="n"><b style="color:${r?'var(--bad)':'var(--ok)'}">${gnf(r)}</b></td></tr></tbody></table><div class="row" style="margin-top:12px"><button class="a" data-act="encOk">Confirmer</button><button data-act="close">Retour</button></div>`)}
@@ -435,7 +438,7 @@ async function annuler(id){const f=byId('factures',id),p=paid(f),remb=$('an_remb
 function payDlg(id){
   const f=byId('factures',id);
   dlg(`<h3 style="margin-top:0">Paiement – Facture N° ${f.num}</h3><p>Reste à payer : <b>${gnf(reste(f))}</b></p>
-  <label for="p_m">Montant reçu</label><input id="p_m" type="number" min="1" inputmode="numeric" value="${reste(f)}">
+  <label for="p_m">Montant reçu</label><input id="p_m" class="mt" type="text" inputmode="numeric" autocomplete="off" value="${fmtN(reste(f))}">
   <div class="row" style="margin-top:12px"><button class="a" data-act="paysave" data-id="${id}">Enregistrer</button><button data-act="close">Annuler</button></div>`);
 }
 
@@ -451,7 +454,7 @@ function cliDlg(id){
   const fs=id?S.factures.filter(f=>f.client===id).sort((a,b)=>b.num-a.num):[];
   dlg(`<h3 style="margin-top:0">${id?'Client':'Nouveau client'}</h3>
   <label for="c_nom">Nom</label><input id="c_nom" value="${esc(c.nom)}">
-  <label for="c_tel">Téléphone</label><input id="c_tel" type="tel" inputmode="tel" value="${esc(c.tel)}" placeholder="6xx xx xx xx">
+  <label for="c_tel">Téléphone</label><input id="c_tel" class="telf" type="tel" inputmode="numeric" maxlength="12" value="${esc(fmtTel(c.tel))}" placeholder="6xx xx xx xx">
   <label for="c_adr">Quartier / adresse</label><input id="c_adr" value="${esc(c.adresse)}">
   <label style="display:flex;gap:10px;align-items:center;margin-top:14px"><input type="checkbox" id="c_tech" style="width:24px;min-height:24px" ${c.tech?'checked':''}> Technicien / revendeur (prix technicien)</label>
   ${id&&garEnCours(id).length?`<h3>Garanties en cours</h3><table><tbody>${garEnCours(id).map(g=>`<tr><td>${esc(g.l.nom||g.l.desc)}${g.l.etat==='occasion'?' (occasion)':''}<br><span class="mute">Facture N° ${g.f.num}</span></td><td class="n"><span class="tag">jusqu'au ${fdate(g.e)}</span></td></tr>`).join('')}</tbody></table>`:''}
@@ -469,7 +472,7 @@ function prodDlg(id){
   dlg(`<h3 style="margin-top:0">${id?'Modifier le produit':'Nouveau produit'}</h3>
   <label for="p_nom">Nom</label><input id="p_nom" value="${esc(p.nom)}" placeholder="Ex : Congélateur 300 L">
   <label for="p_cat">Catégorie</label><select id="p_cat">${CATS.map(c=>`<option ${c===p.cat?'selected':''}>${c}</option>`).join('')}</select>
-  <div class="row"><div><label for="p_ach">Prix d'achat</label><input id="p_ach" type="number" min="0" inputmode="numeric" value="${p.achat}"></div><div><label for="p_ven">Prix de vente</label><input id="p_ven" type="number" min="0" inputmode="numeric" value="${p.vente}"></div><div><label for="p_tec">Prix technicien</label><input id="p_tec" type="number" min="0" inputmode="numeric" value="${p.tech||''}" placeholder="= prix de vente"></div></div>
+  <div class="row"><div><label for="p_ach">Prix d'achat</label><input id="p_ach" class="mt" type="text" inputmode="numeric" autocomplete="off" value="${fmtN(p.achat)}"></div><div><label for="p_ven">Prix de vente</label><input id="p_ven" class="mt" type="text" inputmode="numeric" autocomplete="off" value="${fmtN(p.vente)}"></div><div><label for="p_tec">Prix technicien</label><input id="p_tec" class="mt" type="text" inputmode="numeric" autocomplete="off" value="${fmtN(p.tech)}" placeholder="= prix de vente"></div></div>
   <div class="row"><div><label for="p_stk">Quantité en stock</label><input id="p_stk" type="number" inputmode="numeric" value="${p.stock}"></div><div><label for="p_sl">Alerte si moins de</label><input id="p_sl" type="number" min="0" inputmode="numeric" value="${p.seuil??2}"></div></div>
   <div class="row" style="margin-top:12px"><button class="p" data-act="prodsave" data-id="${id||''}">Enregistrer</button><button data-act="close">Annuler</button>${id?`<button class="d" data-act="proddel" data-id="${id}">Supprimer</button>`:''}</div>`);
 }
@@ -493,7 +496,7 @@ function mvDlg(type,keep){
   const cat=$('m_cat')?.value,d=$('m_d')?.value||today();
   dlg(`<h3 style="margin-top:0">${mvT==='sortie'?'Noter des dépenses':'Autre entrée d\'argent'}</h3>
   <div class="row"><div><label for="m_cat">Catégorie</label><select id="m_cat">${cats.map(c=>`<option ${c===cat?'selected':''}>${c}</option>`).join('')}</select></div><div><label for="m_d">Date</label><input id="m_d" type="date" value="${d}"></div></div>
-  ${mvL.map((l,i)=>`<div class="row"><div style="flex:2 1 180px"><label>${i+1}. Détail</label><input data-ml="${i}" data-f="lib" value="${esc(l.lib)}" placeholder="Ex : compresseur chez le fournisseur"></div><div style="flex:1 1 120px"><label>Montant</label><input data-ml="${i}" data-f="mt" type="number" min="0" inputmode="numeric" value="${l.mt}"></div>${mvL.length>1?`<button class="d" data-act="mvrm" data-i="${i}" style="flex:0 0 auto" aria-label="Retirer">✕</button>`:''}</div>`).join('')}
+  ${mvL.map((l,i)=>`<div class="row"><div style="flex:2 1 180px"><label>${i+1}. Détail</label><input data-ml="${i}" data-f="lib" value="${esc(l.lib)}" placeholder="Ex : compresseur chez le fournisseur"></div><div style="flex:1 1 120px"><label>Montant</label><input data-ml="${i}" data-f="mt" class="mt" type="text" inputmode="numeric" autocomplete="off" value="${fmtN(l.mt)}"></div>${mvL.length>1?`<button class="d" data-act="mvrm" data-i="${i}" style="flex:0 0 auto" aria-label="Retirer">✕</button>`:''}</div>`).join('')}
   <button data-act="mvadd" style="width:100%;margin-top:10px">+ Ajouter une autre dépense</button>
   <div class="tot" style="margin-top:10px">Total : <span id="m_tot">${gnf(mvL.reduce((a,l)=>a+(+l.mt||0),0))}</span></div>
   <div class="row" style="margin-top:12px"><button class="a" data-act="mvsave">Enregistrer</button><button data-act="close">Annuler</button></div>`);
@@ -566,7 +569,7 @@ document.addEventListener('click',async e=>{
   if(a==='pwsave'){const p=$('pw_new').value;if(p.length<6)return toast('6 caractères minimum');try{await user.updatePassword(p);close();toast('Mot de passe changé')}catch(e){toast(e.code==='auth/requires-recent-login'?'Déconnectez-vous puis reconnectez-vous, et réessayez':errMsg(e))}}
   if(a==='uadd')addUser();
   if(a==='reset')resetData();
-  if(a==='bqsave'){BQ={tel1:$('bq1').value.trim(),tel2:$('bq2').value.trim()};fs.doc('meta/boutique').set(BQ).catch(e=>toast(errMsg(e)));dirty=false;toast('Contacts enregistrés');render()}
+  if(a==='bqsave'){BQ={tel1:fmtTel($('bq1').value),tel2:fmtTel($('bq2').value)};if([BQ.tel1,BQ.tel2].some(x=>x&&x.replace(/\D/g,'').length!==9))return toast('Chaque numéro doit avoir 9 chiffres');fs.doc('meta/boutique').set(BQ).catch(e=>toast(errMsg(e)));dirty=false;toast('Contacts enregistrés');render()}
   if(a==='urole'){const u=USERS.find(x=>x.uid===id);fs.doc('users/'+id).update({role:u.role==='patron'?'employe':'patron'}).catch(e=>toast(errMsg(e)))}
   if(a==='uact'){const u=USERS.find(x=>x.uid===id);fs.doc('users/'+id).update({actif:!u.actif}).catch(e=>toast(errMsg(e)))}
   if(a==='depense')mvDlg('sortie');
@@ -579,9 +582,9 @@ document.addEventListener('click',async e=>{
   if(a==='rmline'){cart.splice(+b.dataset.i,1);render()}
   if(a==='encaisser')encaisser();
   if(a==='encOk')encaisser(true);
-  if(a==='toutpaye'){const ed=editId&&byId('factures',editId);vpaye=String(Math.max(0,calc()-(ed?paid(ed):0)));$('v_paye').value=vpaye;calc()}
-  if(a==='payfix'){const f=byId('factures',editId),k=+b.dataset.i,p=f.paiements[k];dlg(`<h3 style="margin-top:0">Corriger le paiement du ${fdate(p.date)}</h3><label for="pf_m">Montant réellement reçu</label><input id="pf_m" type="number" min="0" inputmode="numeric" value="${p.montant}"><p class="mute">Mettre 0 pour supprimer ce paiement. La caisse est corrigée automatiquement.</p><div class="row"><button class="a" data-act="payfixOk" data-i="${k}">Enregistrer</button><button data-act="close">Annuler</button></div>`)}
-  if(a==='payfixOk'){const f=byId('factures',editId),k=+b.dataset.i,old=+f.paiements[k].montant||0,nv=Math.max(0,+$('pf_m').value||0),dl=nv-old;
+  if(a==='toutpaye'){const ed=editId&&byId('factures',editId);vpaye=String(Math.max(0,calc()-(ed?paid(ed):0)));$('v_paye').value=fmtN(vpaye);calc()}
+  if(a==='payfix'){const f=byId('factures',editId),k=+b.dataset.i,p=f.paiements[k];dlg(`<h3 style="margin-top:0">Corriger le paiement du ${fdate(p.date)}</h3><label for="pf_m">Montant réellement reçu</label><input id="pf_m" class="mt" type="text" inputmode="numeric" autocomplete="off" value="${fmtN(p.montant)}"><p class="mute">Mettre 0 pour supprimer ce paiement. La caisse est corrigée automatiquement.</p><div class="row"><button class="a" data-act="payfixOk" data-i="${k}">Enregistrer</button><button data-act="close">Annuler</button></div>`)}
+  if(a==='payfixOk'){const f=byId('factures',editId),k=+b.dataset.i,old=+f.paiements[k].montant||0,nv=Math.max(0,num($('pf_m').value)||0),dl=nv-old;
     const pays=f.paiements.map((p,j)=>j===k?{...p,montant:nv}:p).filter(p=>p.montant>0);close();
     await save('factures',{...f,paiements:pays,modifie:today()});
     if(dl)await save('mouvements',{id:uid(),date:today(),type:dl>0?'entree':'sortie',cat:'Correction paiement',libelle:'Correction paiement facture N° '+f.num,montant:Math.abs(dl)});
@@ -592,28 +595,32 @@ document.addEventListener('click',async e=>{
   if(a==='pdf')sendPdf(id);
   if(a==='annulDlg')annulDlg(id);
   if(a==='annulOk')annuler(id);
-  if(a==='paysave'){const f=byId('factures',id),m=Math.min(+$('p_m').value||0,reste(f));if(m<=0)return toast('Montant invalide');await save('factures',{...f,paiements:[...(f.paiements||[]),{date:today(),montant:m}]});await save('mouvements',{id:uid(),date:today(),type:'entree',cat:'Paiement client',libelle:'Paiement facture N° '+f.num,montant:m});close();toast('Paiement enregistré')}
+  if(a==='paysave'){const f=byId('factures',id),m=Math.min(num($('p_m').value)||0,reste(f));if(m<=0)return toast('Montant invalide');await save('factures',{...f,paiements:[...(f.paiements||[]),{date:today(),montant:m}]});await save('mouvements',{id:uid(),date:today(),type:'entree',cat:'Paiement client',libelle:'Paiement facture N° '+f.num,montant:m});close();toast('Paiement enregistré')}
   if(a==='newclient')cliDlg();
   if(a==='cli')cliDlg(id);
-  if(a==='clisave'){const nom=$('c_nom').value.trim();if(!nom)return toast('Le nom est obligatoire');const c={id:id||uid(),nom,tel:$('c_tel').value.trim(),adresse:$('c_adr').value.trim(),tech:$('c_tech').checked};close();await save('clients',c);if(view==='vente'&&!id){vcli=c.id;render()}toast('Client enregistré')}
+  if(a==='clisave'){const nom=$('c_nom').value.trim();if(!nom)return toast('Le nom est obligatoire');const td=$('c_tel').value.replace(/\D/g,'');if(td&&td.length!==9)return toast('Le numéro doit avoir 9 chiffres (ex : 622 12 34 56)');const c={id:id||uid(),nom,tel:fmtTel($('c_tel').value),adresse:$('c_adr').value.trim(),tech:$('c_tech').checked};close();await save('clients',c);if(view==='vente'&&!id){vcli=c.id;render()}toast('Client enregistré')}
   if(a==='clidel')confirmDlg('Supprimer ce client ?',()=>del('clients',id));
   if(a==='newprod')prodDlg();
   if(a==='prod')prodDlg(id);
-  if(a==='prodsave'){const nom=$('p_nom').value.trim();if(!nom)return toast('Le nom est obligatoire');close();await save('produits',{id:id||uid(),nom,cat:$('p_cat').value,achat:+$('p_ach').value||0,vente:+$('p_ven').value||0,tech:+$('p_tec').value||0,stock:+$('p_stk').value||0,seuil:+$('p_sl').value||0});toast('Produit enregistré')}
+  if(a==='prodsave'){const nom=$('p_nom').value.trim();if(!nom)return toast('Le nom est obligatoire');close();await save('produits',{id:id||uid(),nom,cat:$('p_cat').value,achat:num($('p_ach').value)||0,vente:num($('p_ven').value)||0,tech:num($('p_tec').value)||0,stock:+$('p_stk').value||0,seuil:+$('p_sl').value||0});toast('Produit enregistré')}
   if(a==='proddel')confirmDlg('Supprimer ce produit ?',()=>del('produits',id));
   if(a==='mvsave'){const L=mvL.filter(l=>+l.mt>0).map(l=>({lib:l.lib.trim(),mt:+l.mt}));if(!L.length)return toast('Entrez au moins un montant');const cat=$('m_cat').value,d=$('m_d').value||today();close();await save('mouvements',{id:uid(),date:d,type:mvT,cat,libelle:L.length>1?L.length+' lignes — '+cat:(L[0].lib||cat),lignes:L,montant:L.reduce((a,l)=>a+l.mt,0)});toast('Enregistré')}
   if(a==='mvdel')confirmDlg('Supprimer cette ligne ?',()=>del('mouvements',id));
 });
+document.addEventListener('input',e=>{const t=e.target;
+  if(t.classList?.contains('mt')||t.classList?.contains('telf')){const pos=t.selectionStart,before=t.value.slice(0,pos).replace(/\D/g,'').length;
+    t.value=t.classList.contains('mt')?fmtN(t.value):fmtTel(t.value);let k=0,c=0;while(c<before&&k<t.value.length){if(/\d/.test(t.value[k]))c++;k++}try{t.setSelectionRange(k,k)}catch(x){}}
+},true);
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.target.id==='l_pw'||e.target.id==='l_mail'))doLogin(loginMode==='up')});
 document.addEventListener('input',e=>{
   const t=e.target;if(t.closest('#app')&&!t.dataset.filter)dirty=true;
-  if(t.dataset.l!==undefined){const l=cart[+t.dataset.l];l[t.dataset.f]=t.value;
+  if(t.dataset.l!==undefined){const l=cart[+t.dataset.l];l[t.dataset.f]=t.classList.contains('mt')?num(t.value):t.value;
     if(t.dataset.f==='ref'){const p=byId('produits',t.value);if(p)l.prix=byId('clients',vcli)?.tech&&p.tech?p.tech:p.vente;render();return}
     if(t.dataset.f==='type'){l.ref='';l.nom='';l.prix=0;render();return}
     calc()}
   if(t.id==='v_paye'){vpaye=t.value;calc()}
   if(t.id==='v_gar')vgar=t.value;
-  if(t.dataset.ml!==undefined){mvL[+t.dataset.ml][t.dataset.f]=t.value;$('m_tot').textContent=gnf(mvL.reduce((a,l)=>a+(+l.mt||0),0))}
+  if(t.dataset.ml!==undefined){mvL[+t.dataset.ml][t.dataset.f]=t.classList.contains('mt')?num(t.value):t.value;$('m_tot').textContent=gnf(mvL.reduce((a,l)=>a+(+l.mt||0),0))}
   if(t.id==='v_cli'){vcli=t.value;const tc=byId('clients',vcli)?.tech;cart.forEach(l=>{const p=l.type==='produit'&&byId('produits',l.ref);if(p)l.prix=tc&&p.tech?p.tech:p.vente});render()}
   if(t.dataset.filter){const q=t.value.toLowerCase();document.querySelectorAll('#app tr[data-s]').forEach(r=>r.style.display=r.dataset.s.includes(q)?'':'none')}
 });
