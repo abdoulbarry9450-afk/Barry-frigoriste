@@ -4,13 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Barry Frigoriste</title>
+<meta name="claude:search" content="Application de gestion de magasin pour un frigoriste : factures, clients, stock de congélateurs, climatiseurs, compresseurs et pièces, et caisse. On crée une vente en quelques clics, on suit les crédits des clients et les dépenses. Grands boutons bleus sur fond blanc, montants en francs guinéens. Logiciel de caisse et de facturation simple.">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="icon" href="icon-192.png">
 <meta name="theme-color" content="#0a3a7d">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Barry Frigo">
-<meta name="claude:search" content="Application de gestion de magasin pour un frigoriste : factures, clients, stock de congélateurs, climatiseurs, compresseurs et pièces, et caisse. On crée une vente en quelques clics, on suit les crédits des clients et les dépenses. Grands boutons bleus sur fond blanc, montants en francs guinéens. Logiciel de caisse et de facturation simple.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0b1424);--card:light-dark(#f2f6fb,#14213a);--ink:light-dark(#0d1b2e,#eef3fa);--mute:light-dark(#53627a,#9fb0c8);--blue:#0b4fa8;--deep:light-dark(#0a3a7d,#0f2c5c);--acc:#f07a1a;--ok:#178a4a;--bad:#c62828;--line:light-dark(#d6dfeb,#24365a)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -55,19 +56,22 @@ dialog{max-height:92vh;overflow:auto;border:0;border-radius:16px;padding:20px;wi
 <body>
 <header>
 <svg width="46" height="46" viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="12" fill="#fff"/><g stroke="#0b4fa8" stroke-width="3" stroke-linecap="round"><path d="M24 8v32M10 16l28 16M10 32l28-16"/><path d="M19 10l5 4 5-4M19 38l5-4 5 4" fill="none"/></g><circle cx="24" cy="24" r="5" fill="#f07a1a"/></svg>
-<div><h1>Barry Frigoriste</h1><small>Matoto Déviation · Vente · Réparation · Installation</small></div>
+<div style="flex:1"><h1>Barry Frigoriste</h1><small>Matoto Déviation · Vente · Réparation · Installation</small></div><button id="acct" data-act="acct" style="display:none;background:transparent;color:#fff;border-color:#ffffff66;flex:none">Mon compte</button>
 </header>
 <nav id="nav"></nav>
 <main id="app"><p>Chargement…</p></main>
 <dialog id="dlg"></dialog>
 <div id="toast"></div>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 {
 const CATS=['Congélateurs','Climatiseurs','Compresseurs','Pièces détachées'];
 const COLS=['produits','clients','factures','mouvements'];
 const S={produits:[],clients:[],factures:[],mouvements:[]};
 const VIEWS=[['accueil','Accueil'],['vente','Nouvelle vente'],['factures','Factures'],['clients','Clients'],['produits','Stock'],['caisse','Caisse'],['bilan','Bilan']];
-let view='accueil',db=null,cart=[],vcli='',vgar='',editId='';
+let dirty=false,view='accueil',db=null,cart=[],vcli='',vgar='',editId='';
 const $=i=>document.getElementById(i);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const gnf=n=>Math.round(+n||0).toLocaleString('fr-FR')+' GNF';
@@ -80,32 +84,127 @@ const paid=f=>(f.paiements||[]).reduce((a,p)=>a+(+p.montant||0),0);
 const reste=f=>Math.max(0,f.total-paid(f));
 const dette=cid=>S.factures.filter(f=>f.client===cid).reduce((a,f)=>a+reste(f),0);
 
-// stockage : base partagée si disponible, sinon cet appareil
-function lsLoad(){try{for(const c of COLS)S[c]=JSON.parse(localStorage.getItem('bf_'+c)||'[]')}catch(e){}}
-function lsSave(c){try{localStorage.setItem('bf_'+c,JSON.stringify(S[c]))}catch(e){}}
-async function save(c,obj){
+// stockage : base Firebase (partagée entre les comptes, marche aussi sans connexion)
+const CFG={apiKey:"AIzaSyCJEOY8z1tPzPbD6xulRJk4H2GAdBOXiU8",authDomain:"barry-frigoriste.firebaseapp.com",projectId:"barry-frigoriste",storageBucket:"barry-frigoriste.firebasestorage.app",messagingSenderId:"883753359647",appId:"1:883753359647:web:81caa564aee185eb67382a"};
+let user=null,me=null,meUnsub=null,unsub=[],ACH={},USERS=[],loginMode='in',fbOk=false,fs=null,auth=null;
+const isP=()=>me?.role==='patron';
+const errMsg=e=>e?.code==='permission-denied'?"Action réservée au patron":"Erreur : "+(e?.message||e);
+function lsLoad(){}function lsSave(){}
+const strip=(c,o)=>{if(c!=='produits')return o;const {achat,...r}=o;return r};
+function save(c,obj){
   const i=S[c].findIndex(x=>x.id===obj.id);if(i<0)S[c].push(obj);else S[c][i]=obj;
-  lsSave(c);render();
-  if(db)try{await db.doc(c+'/'+obj.id).set(obj)}catch(e){toast("Pas enregistré en ligne, réessayez")}
+  if(c==='produits'&&isP()&&obj.achat!==undefined)ACH[obj.id]=+obj.achat||0;
+  render();
+  fs.doc(c+'/'+obj.id).set(strip(c,obj)).catch(e=>toast(errMsg(e)));
+  if(c==='produits'&&isP()&&obj.achat!==undefined)fs.doc('achats/'+obj.id).set({achat:+obj.achat||0}).catch(()=>{});
+  return Promise.resolve();
 }
-async function del(c,id){
-  S[c]=S[c].filter(x=>x.id!==id);lsSave(c);render();
-  if(db)try{await db.doc(c+'/'+id).delete()}catch(e){}
+function del(c,id){
+  S[c]=S[c].filter(x=>x.id!==id);render();
+  fs.doc(c+'/'+id).delete().catch(e=>toast(errMsg(e)));
+  if(c==='produits')fs.doc('achats/'+id).delete().catch(()=>{});
 }
-lsLoad();
-(async()=>{
-  try{db=await window.claude?.use?.('db')}catch(e){db=null}
-  if(!db)return;
-  for(const c of COLS)db.collection(c).onSnapshot(s=>{if(s.metadata?.fromCache&&!s.docs.length)return;S[c]=s.docs.map(d=>({...d.data()}));lsSave(c);render(1)},()=>{});
-})();
+function stopAll(){unsub.forEach(f=>f());unsub=[]}
+function listen(){
+  stopAll();
+  const cols=['produits','clients','factures'].concat(isP()?['mouvements']:[]);
+  for(const c of cols)unsub.push(fs.collection(c).onSnapshot(s=>{S[c]=s.docs.map(d=>c==='produits'?{...d.data(),achat:ACH[d.id]}:d.data());render(1)},e=>console.warn(c,e)));
+  if(isP()){
+    unsub.push(fs.collection('achats').onSnapshot(s=>{ACH={};s.docs.forEach(d=>ACH[d.id]=d.data().achat);S.produits=S.produits.map(p=>({...p,achat:ACH[p.id]}));render(1)},()=>{}));
+    unsub.push(fs.collection('users').onSnapshot(s=>{USERS=s.docs.map(d=>({uid:d.id,...d.data()}));render(1)},()=>{}));
+  }
+}
+function startFirebase(){
+  if(!window.firebase){$('app').innerHTML='<div class="box"><h2>Première ouverture</h2><p>Connectez-vous une première fois à internet pour installer l\'application.</p></div>';return}
+  firebase.initializeApp(CFG);fs=firebase.firestore();auth=firebase.auth();fbOk=true;
+  if(location.hostname==='localhost'&&location.search.includes('emu')){auth.useEmulator('http://localhost:9099');fs.useEmulator('localhost',8080)}
+  fs.enablePersistence({synchronizeTabs:true}).catch(()=>{});
+  auth.onAuthStateChanged(u=>{
+    user=u;me=null;dirty=false;stopAll();meUnsub&&meUnsub();meUnsub=null;ACH={};USERS=[];for(const c of COLS)S[c]=[];
+    if(u)meUnsub=fs.doc('users/'+u.uid).onSnapshot({includeMetadataChanges:true},d=>{
+      if(!d.exists&&d.metadata.fromCache)return;
+      const was=me?.role;
+      me=!d.exists?{none:true}:d.data().actif===false?{off:true}:d.data();
+      if(!isP()&&['accueil','caisse','bilan','comptes'].includes(view))view='vente';
+      if(me.role&&me.role!==was)listen();
+      if(!me.role)stopAll();
+      render();
+    },()=>{me={none:true};render()});
+    render();
+  });
+}
+window.addEventListener('online',()=>render(1));window.addEventListener('offline',()=>render(1));
 
-function nav(){$('nav').innerHTML=VIEWS.map(([k,l])=>`<button data-v="${k}" class="${k===view?'on':''}">${l}</button>`).join('')}
-function go(v){view=v;render();scrollTo(0,0)}
+function gate(){
+  if(!fbOk)return '';
+  if(!user)return `<div class="box" style="max-width:460px;margin:24px auto"><h2>${loginMode==='in'?'Connexion':'Créer le compte du patron'}</h2>
+   ${loginMode==='up'?'<label for="l_nom">Votre nom</label><input id="l_nom" autocomplete="name">':''}
+   <label for="l_mail">Identifiant (e-mail)</label><input id="l_mail" type="email" autocomplete="username" inputmode="email">
+   <label for="l_pw">Mot de passe</label><input id="l_pw" type="password" autocomplete="${loginMode==='in'?'current-password':'new-password'}">
+   <p class="mute" id="l_err" style="color:var(--bad)"></p>
+   <button class="a" data-act="${loginMode==='in'?'login':'signup'}" style="width:100%;font-size:19px;min-height:52px">${loginMode==='in'?'Se connecter':'Créer le compte'}</button>
+   <p style="text-align:center"><button data-act="lmode" style="border:0;background:none;color:var(--blue);text-decoration:underline">${loginMode==='in'?'Première utilisation : créer le compte du patron':'Retour à la connexion'}</button></p></div>`;
+  if(!me)return '<p>Chargement du compte…</p>';
+  if(me.off)return `<div class="box"><h2>Compte désactivé</h2><p>Demandez au patron de réactiver votre compte.</p><button data-act="logout">Se déconnecter</button></div>`;
+  if(me.none)return `<div class="box"><h2>Compte pas encore autorisé</h2><p>Connecté avec <b>${esc(user.email)}</b>.</p>
+   <p>Si vous êtes le patron et que c'est la toute première utilisation, appuyez ci-dessous. Sinon, demandez au patron de vous ajouter.</p>
+   <div class="row"><button class="a" data-act="claim">Je suis le patron (première fois)</button><button data-act="logout">Se déconnecter</button></div></div>`;
+  return null;
+}
+async function doLogin(up){
+  const m=$('l_mail').value.trim(),p=$('l_pw').value,err=t=>$('l_err').textContent=t;
+  if(!m||!p)return err('Remplissez l\'identifiant et le mot de passe.');
+  if(!navigator.onLine)return err('La première connexion demande internet.');
+  try{
+    if(up){if(p.length<6)return err('Mot de passe : 6 caractères minimum.');window._nom=$('l_nom').value.trim();await auth.createUserWithEmailAndPassword(m,p)}
+    else await auth.signInWithEmailAndPassword(m,p);
+  }catch(e){err({'auth/invalid-credential':'Identifiant ou mot de passe incorrect.','auth/wrong-password':'Mot de passe incorrect.','auth/user-not-found':'Identifiant inconnu.','auth/email-already-in-use':'Ce compte existe déjà : connectez-vous.','auth/invalid-email':'Identifiant invalide (exemple : papa@barry.gn).','auth/too-many-requests':'Trop d\'essais. Attendez quelques minutes.','auth/network-request-failed':'Pas de connexion internet.'}[e.code]||e.message)}
+}
+async function claim(){
+  const b=fs.batch();
+  b.set(fs.doc('users/'+user.uid),{nom:window._nom||user.email.split('@')[0],email:user.email,role:'patron',actif:true});
+  b.set(fs.doc('meta/owner'),{uid:user.uid});
+  try{await b.commit();toast('Vous êtes le patron')}catch(e){toast('Un patron existe déjà : demandez-lui de vous ajouter.')}
+}
+
+// ---------- COMPTES (patron) ----------
+function comptes(){
+  const R={patron:'Patron',employe:'Employé'};
+  return `<h2>Comptes</h2>
+  <table class="stack"><thead><tr><th>Nom</th><th>Identifiant</th><th>Rôle</th><th>État</th><th></th></tr></thead><tbody>
+  ${USERS.sort((a,b)=>(a.nom||'').localeCompare(b.nom||'')).map(u=>`<tr><td><b>${esc(u.nom)}</b>${u.uid===user.uid?' <span class="mute">(vous)</span>':''}</td><td>${esc(u.email)}</td><td>${R[u.role]||esc(u.role)}</td><td>${u.actif?'<span class="tag">Actif</span>':'<span class="tag r">Désactivé</span>'}</td><td>${u.uid===user.uid?'':`<button data-act="urole" data-id="${u.uid}">${u.role==='patron'?'Mettre Employé':'Mettre Patron'}</button> <button class="${u.actif?'d':''}" data-act="uact" data-id="${u.uid}">${u.actif?'Désactiver':'Réactiver'}</button>`}</td></tr>`).join('')}
+  </tbody></table>
+  <div class="box"><h3 style="margin-top:0">Ajouter un compte</h3>
+   <div class="row"><div><label for="u_nom">Nom</label><input id="u_nom"></div><div><label for="u_mail">Identifiant (e-mail)</label><input id="u_mail" type="email" inputmode="email" placeholder="employe@barry.gn"></div></div>
+   <div class="row"><div><label for="u_pw">Mot de passe (6 caractères min.)</label><input id="u_pw" type="text" autocomplete="off"></div><div><label for="u_role">Rôle</label><select id="u_role"><option value="employe">Employé</option><option value="patron">Patron</option></select></div></div>
+   <p class="mute">Employé : ventes, factures, clients et stock (sans prix d'achat). Il ne voit pas la caisse ni le bilan et ne peut rien supprimer. Internet nécessaire pour créer un compte.</p>
+   <button class="a" data-act="uadd">Créer le compte</button></div>`;
+}
+async function addUser(){
+  const nom=$('u_nom').value.trim(),m=$('u_mail').value.trim(),p=$('u_pw').value,role=$('u_role').value;
+  if(!nom||!m||p.length<6)return toast('Nom, identifiant et mot de passe (6 caractères) obligatoires');
+  if(!navigator.onLine)return toast('Internet nécessaire pour créer un compte');
+  let sec=firebase.apps.find(a=>a.name==='sec');if(!sec){sec=firebase.initializeApp(CFG,'sec');if(location.hostname==='localhost'&&location.search.includes('emu'))sec.auth().useEmulator('http://localhost:9099')}
+  try{const c=await sec.auth().createUserWithEmailAndPassword(m,p);
+    await fs.doc('users/'+c.user.uid).set({nom,email:m,role,actif:true});await sec.auth().signOut();
+    toast('Compte créé : donnez l\'identifiant et le mot de passe à '+nom);dirty=false;render()}
+  catch(e){toast(e.code==='auth/email-already-in-use'?'Cet identifiant existe déjà':e.code==='auth/invalid-email'?'Identifiant invalide (exemple : nom@barry.gn)':errMsg(e))}
+}
+function pwDlg(){dlg(`<h3 style="margin-top:0">Mon compte</h3><p>${esc(me?.nom||'')} — ${esc(user.email)}</p>
+  <label for="pw_new">Nouveau mot de passe</label><input id="pw_new" type="password" autocomplete="new-password">
+  <div class="row" style="margin-top:12px"><button class="p" data-act="pwsave">Changer le mot de passe</button><button class="d" data-act="logout">Se déconnecter</button><button data-act="close">Fermer</button></div>`)}
+
+function nav(){const ok=user&&me?.role;$('acct').style.display=user?'':'none';$('acct').textContent=me?.nom||'Mon compte';
+  if(!ok){$('nav').innerHTML='';return}
+  const V=isP()?[...VIEWS,['comptes','Comptes']]:VIEWS.filter(v=>['vente','factures','clients','produits'].includes(v[0]));
+  $('nav').innerHTML=(navigator.onLine?'':'<span class="tag o" style="align-self:center;flex:none">Hors ligne – tout est gardé</span>')+V.map(([k,l])=>`<button data-v="${k}" class="${k===view?'on':''}">${l}</button>`).join('')}
+function go(v){view=v;dirty=false;render();scrollTo(0,0)}
 
 function render(soft){
   nav();
-  if(soft&&document.activeElement?.closest?.('#app')&&/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))return;
-  $('app').innerHTML=({accueil,vente,factures,clients,produits,caisse,bilan})[view]();
+  if(soft&&(dirty||document.activeElement?.closest?.('#app')&&/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)))return;
+  const g=gate();if(g!==null){$('app').innerHTML=g;return}
+  $('app').innerHTML=({accueil,vente,factures,clients,produits,caisse,bilan,comptes})[view]();
   if(view==='vente')calc();
 }
 
@@ -130,17 +229,18 @@ function accueil(){
    <div class="kpi"><span>Les clients doivent encore</span><b style="color:var(--acc)">${gnf(credit)}</b></div>
    <div class="kpi"><span>Résultat du mois (reçu − dépensé)</span><b>${gnf(mois)}</b></div>
   </div>
-  <div class="box"><h3 style="margin-top:0">Sauvegarde</h3><p class="mute">${lastBk()}</p>
-   <div class="row"><button class="p" data-act="backup">Sauvegarder maintenant</button><label class="btn" style="margin:0;text-align:center;display:flex;align-items:center;justify-content:center">Restaurer une sauvegarde<input type="file" id="restore" accept=".json,application/json" hidden></label></div></div>
+  <div class="box"><h3 style="margin-top:0">Sauvegarde</h3><p class="mute">Les données sont gardées en ligne automatiquement. Vous pouvez aussi garder une copie, ou importer une ancienne sauvegarde.</p>
+   <div class="row"><button class="p" data-act="backup">Télécharger une copie</button><label class="btn" style="margin:0;text-align:center;display:flex;align-items:center;justify-content:center">Importer une sauvegarde<input type="file" id="restore" accept=".json,application/json" hidden></label></div></div>
   <h3>Stock bas</h3>
   ${bas.length?`<table class="stack"><thead><tr><th>Produit</th><th>Catégorie</th><th class="n">Reste</th></tr></thead><tbody>${bas.map(p=>`<tr><td>${esc(p.nom)}</td><td>${esc(p.cat)}</td><td class="n"><span class="tag r">${p.stock}</span></td></tr>`).join('')}</tbody></table>`:'<p class="mute">Rien à signaler.</p>'}
   <h3>Clients qui doivent de l'argent</h3>
   ${debiteurs()}`;
 }
-function lastBk(){let d;try{d=localStorage.getItem('bf_lastbk')}catch(e){}if(!d)return "Aucune sauvegarde encore. Pensez à sauvegarder chaque soir et à envoyer le fichier sur WhatsApp.";const j=Math.floor((Date.now()-+d)/864e5);return j?`Dernière sauvegarde il y a ${j} jour(s).`+(j>=3?' Sauvegardez aujourd\'hui !':''):"Sauvegarde faite aujourd'hui."}
-function backup(){const blob=new Blob([JSON.stringify({app:'barry',v:1,date:new Date().toISOString(),data:S})],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='Barry-sauvegarde-'+today()+'.json';document.body.appendChild(a);a.click();a.remove();try{localStorage.setItem('bf_lastbk',Date.now())}catch(e){}toast('Sauvegarde créée dans Téléchargements');render()}
-function restore(file){const r=new FileReader();r.onload=()=>{let o;try{o=JSON.parse(r.result)}catch(e){return toast('Fichier illisible')}if(o.app!=='barry')return toast("Ce n'est pas une sauvegarde Barry");confirmDlg2(`Remplacer toutes les données par la sauvegarde du ${fdate(o.date.slice(0,10))} ?`,()=>{for(const c of COLS){S[c]=o.data[c]||[];lsSave(c)}render();toast('Données restaurées')})};r.readAsText(file)}
-function confirmDlg2(msg,fn){dlg(`<p style="font-size:18px">${msg}</p><div class="row"><button class="a" id="cf_y">Oui, restaurer</button><button data-act="close">Non</button></div>`);$('cf_y').onclick=()=>{close();fn()}}
+function backup(){const blob=new Blob([JSON.stringify({app:'barry',v:1,date:new Date().toISOString(),data:S})],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='Barry-sauvegarde-'+today()+'.json';document.body.appendChild(a);a.click();a.remove();toast('Copie créée dans Téléchargements')}
+function restore(file){const r=new FileReader();r.onload=()=>{let o;try{o=JSON.parse(r.result)}catch(e){return toast('Fichier illisible')}if(o.app!=='barry')return toast("Ce n'est pas une sauvegarde Barry");
+  const n=COLS.reduce((a,c)=>a+(o.data[c]||[]).length,0);
+  dlg(`<p style="font-size:18px">Ajouter les ${n} éléments de la sauvegarde du ${fdate(o.date.slice(0,10))} ? (les éléments déjà présents avec le même numéro sont remplacés)</p><div class="row"><button class="a" id="cf_y">Oui, importer</button><button data-act="close">Non</button></div>`);
+  $('cf_y').onclick=()=>{close();for(const c of COLS)for(const x of (o.data[c]||[]))save(c,x);toast('Sauvegarde importée')}};r.readAsText(file)}
 function debiteurs(){
   const l=S.clients.map(c=>[c,dette(c.id)]).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
   return l.length?`<table class="stack"><thead><tr><th>Client</th><th>Téléphone</th><th class="n">Doit</th></tr></thead><tbody>${l.map(([c,d])=>`<tr><td>${esc(c.nom)}</td><td>${esc(c.tel)}</td><td class="n"><b>${gnf(d)}</b></td></tr>`).join('')}</tbody></table>`:'<p class="mute">Aucun crédit en cours.</p>';
@@ -200,7 +300,7 @@ async function encaisser(){
   for(const l of lignes)if(l.type==='produit'&&l.ref)delta[l.ref]=(delta[l.ref]||0)-l.qte;
   const n=ed?ed.num:S.factures.reduce((a,f)=>Math.max(a,+f.num||0),0)+1;
   const pays=[...(ed?.paiements||[]),...(paye>0?[{date:today(),montant:paye}]:[])];
-  const f={...(ed||{}),id:ed?ed.id:uid(),num:n,date:ed?ed.date:today(),client:cli,lignes:lignes.map(l=>({achat:l.type==='produit'?(l.achat??byId('produits',l.ref)?.achat??0):0,type:l.type,ref:l.ref,nom:l.nom,desc:(l.desc||'').trim(),qte:+l.qte,prix:+l.prix})),total,garantie:+$('v_gar').value||0,paiements:pays};
+  const f={...(ed||{}),id:ed?ed.id:uid(),num:n,date:ed?ed.date:today(),client:cli,lignes:lignes.map(l=>({type:l.type,ref:l.ref,nom:l.nom,desc:(l.desc||'').trim(),qte:+l.qte,prix:+l.prix})),total,garantie:+$('v_gar').value||0,paiements:pays};
   if(ed)f.modifie=today();
   await save('factures',f);
   for(const [r,d] of Object.entries(delta)){const p=byId('produits',r);if(p&&d)await save('produits',{...p,stock:p.stock+d})}
@@ -256,13 +356,13 @@ function cliDlg(id){
   <label for="c_adr">Quartier / adresse</label><input id="c_adr" value="${esc(c.adresse)}">
   <label style="display:flex;gap:10px;align-items:center;margin-top:14px"><input type="checkbox" id="c_tech" style="width:24px;min-height:24px" ${c.tech?'checked':''}> Technicien / revendeur (prix technicien)</label>
   ${fs.length?`<h3>Historique</h3><table><tbody>${fs.map(f=>`<tr><td>N° ${f.num} · ${fdate(f.date)}<br><span class="mute">${f.lignes.map(l=>esc(l.nom)).join(', ')}${f.garantie?` · garantie jusqu'au ${fdate(addM(f.date,f.garantie))}`:''}</span></td><td class="n">${gnf(f.total)}${reste(f)?`<br><span class="tag r">Doit ${gnf(reste(f))}</span>`:''}</td></tr>`).join('')}</tbody></table>`:''}
-  <div class="row" style="margin-top:12px"><button class="p" data-act="clisave" data-id="${id||''}">Enregistrer</button><button data-act="close">Fermer</button>${id&&!fs.length?`<button class="d" data-act="clidel" data-id="${id}">Supprimer</button>`:''}</div>`);
+  <div class="row" style="margin-top:12px"><button class="p" data-act="clisave" data-id="${id||''}">Enregistrer</button><button data-act="close">Fermer</button>${id&&!fs.length&&isP()?`<button class="d" data-act="clidel" data-id="${id}">Supprimer</button>`:''}</div>`);
 }
 
 // ---------- PRODUITS ----------
 function produits(){
-  return `<h2>Stock</h2><div class="row"><input id="q_p" placeholder="Rechercher un produit…" data-filter="p"><button class="p" data-act="newprod" style="flex:0 0 auto">+ Nouveau produit</button></div>
-  ${CATS.map(cat=>{const l=S.produits.filter(p=>p.cat===cat).sort((a,b)=>a.nom.localeCompare(b.nom));return `<h3>${cat} <span class="mute">(${l.length})</span></h3>${l.length?`<table class="stack t_p"><thead><tr><th>Produit</th><th class="n">Prix d'achat</th><th class="n">Prix de vente</th><th class="n">En stock</th><th></th></tr></thead><tbody>${l.map(p=>`<tr data-s="${esc(p.nom.toLowerCase())}"><td><b>${esc(p.nom)}</b></td><td class="n">${gnf(p.achat)}</td><td class="n">${gnf(p.vente)}${p.tech?`<br><span class="mute">Tech : ${gnf(p.tech)}</span>`:''}</td><td class="n"><span class="tag ${p.stock<=(p.seuil??2)?'r':''}">${p.stock}</span></td><td><button data-act="prod" data-id="${p.id}">Modifier</button></td></tr>`).join('')}</tbody></table>`:'<p class="mute">Aucun produit.</p>'}`}).join('')}`;
+  return `<h2>Stock</h2><div class="row"><input id="q_p" placeholder="Rechercher un produit…" data-filter="p">${isP()?'<button class="p" data-act="newprod" style="flex:0 0 auto">+ Nouveau produit</button>':''}</div>
+  ${CATS.map(cat=>{const l=S.produits.filter(p=>p.cat===cat).sort((a,b)=>a.nom.localeCompare(b.nom));return `<h3>${cat} <span class="mute">(${l.length})</span></h3>${l.length?`<table class="stack t_p"><thead><tr><th>Produit</th>${isP()?'<th class="n">Prix d\'achat</th>':''}<th class="n">Prix de vente</th><th class="n">En stock</th><th></th></tr></thead><tbody>${l.map(p=>`<tr data-s="${esc(p.nom.toLowerCase())}"><td><b>${esc(p.nom)}</b></td>${isP()?`<td class="n">${gnf(p.achat)}</td>`:''}<td class="n">${gnf(p.vente)}${p.tech?`<br><span class="mute">Tech : ${gnf(p.tech)}</span>`:''}</td><td class="n"><span class="tag ${p.stock<=(p.seuil??2)?'r':''}">${p.stock}</span></td><td>${isP()?`<button data-act="prod" data-id="${p.id}">Modifier</button>`:''}</td></tr>`).join('')}</tbody></table>`:'<p class="mute">Aucun produit.</p>'}`}).join('')}`;
 }
 function prodDlg(id){
   const p=id?byId('produits',id):{nom:'',cat:CATS[0],achat:'',vente:'',stock:0,seuil:2};
@@ -357,6 +457,16 @@ document.addEventListener('click',async e=>{
   const a=b.dataset.act,id=b.dataset.id;
   if(a==='close')close();
   if(a==='backup')backup();
+  if(a==='login')doLogin(false);
+  if(a==='signup')doLogin(true);
+  if(a==='lmode'){loginMode=loginMode==='in'?'up':'in';render()}
+  if(a==='claim')claim();
+  if(a==='logout'){close();view='accueil';auth.signOut()}
+  if(a==='acct')pwDlg();
+  if(a==='pwsave'){const p=$('pw_new').value;if(p.length<6)return toast('6 caractères minimum');try{await user.updatePassword(p);close();toast('Mot de passe changé')}catch(e){toast(e.code==='auth/requires-recent-login'?'Déconnectez-vous puis reconnectez-vous, et réessayez':errMsg(e))}}
+  if(a==='uadd')addUser();
+  if(a==='urole'){const u=USERS.find(x=>x.uid===id);fs.doc('users/'+id).update({role:u.role==='patron'?'employe':'patron'}).catch(e=>toast(errMsg(e)))}
+  if(a==='uact'){const u=USERS.find(x=>x.uid===id);fs.doc('users/'+id).update({actif:!u.actif}).catch(e=>toast(errMsg(e)))}
   if(a==='depense')mvDlg('sortie');
   if(a==='entree')mvDlg('entree');
   if(a==='addline'){cart.push(newLine());render()}
@@ -382,8 +492,9 @@ document.addEventListener('click',async e=>{
   if(a==='mvsave'){const L=mvL.filter(l=>+l.mt>0).map(l=>({lib:l.lib.trim(),mt:+l.mt}));if(!L.length)return toast('Entrez au moins un montant');const cat=$('m_cat').value,d=$('m_d').value||today();close();await save('mouvements',{id:uid(),date:d,type:mvT,cat,libelle:L.length>1?L.length+' lignes — '+cat:(L[0].lib||cat),lignes:L,montant:L.reduce((a,l)=>a+l.mt,0)});toast('Enregistré')}
   if(a==='mvdel')confirmDlg('Supprimer cette ligne ?',()=>del('mouvements',id));
 });
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.target.id==='l_pw'||e.target.id==='l_mail'))doLogin(loginMode==='up')});
 document.addEventListener('input',e=>{
-  const t=e.target;
+  const t=e.target;if(t.closest('#app')&&!t.dataset.filter)dirty=true;
   if(t.dataset.l!==undefined){const l=cart[+t.dataset.l];l[t.dataset.f]=t.value;
     if(t.dataset.f==='ref'){const p=byId('produits',t.value);if(p)l.prix=byId('clients',vcli)?.tech&&p.tech?p.tech:p.vente;render();return}
     if(t.dataset.f==='type'){l.ref='';l.nom='';l.prix=0;render();return}
@@ -395,7 +506,7 @@ document.addEventListener('input',e=>{
   if(t.dataset.filter){const q=t.value.toLowerCase();document.querySelectorAll('#app tr[data-s]').forEach(r=>r.style.display=r.dataset.s.includes(q)?'':'none')}
 });
 document.addEventListener('change',e=>{if(e.target.id==='restore'&&e.target.files[0]){restore(e.target.files[0]);e.target.value='';return}if(e.target.id==='bm'){render();return}if(e.target.id==='cm'){const v=e.target.value;render()}});
-render();
+startFirebase();render();
 }
 </script>
 <script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})</script>

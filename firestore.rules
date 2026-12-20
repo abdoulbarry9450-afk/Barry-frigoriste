@@ -1,0 +1,65 @@
+rules_version = '2';
+// Règles de sécurité Barry Frigoriste
+// Patron : tout. Employé : ventes, factures, clients, voir le stock (sans prix d'achat).
+// Compte désactivé ou inconnu : rien.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function moi() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function membre() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && moi().actif == true
+        && moi().role in ['patron', 'employe'];
+    }
+    function patron() { return membre() && moi().role == 'patron'; }
+
+    // Premier patron : une seule fois, quand aucun patron n'existe encore
+    match /meta/owner {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+        && request.resource.data.uid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'patron';
+    }
+
+    match /users/{uid} {
+      allow read: if request.auth != null && (request.auth.uid == uid || patron());
+      allow create: if patron()
+        || (request.auth != null && request.auth.uid == uid
+            && request.resource.data.role == 'patron'
+            && request.resource.data.actif == true
+            && !exists(/databases/$(database)/documents/meta/owner)
+            && getAfter(/databases/$(database)/documents/meta/owner).data.uid == request.auth.uid);
+      allow update, delete: if patron();
+    }
+
+    match /produits/{id} {
+      allow read: if membre();
+      allow create, delete: if patron();
+      // l'employé ne peut changer que la quantité en stock (quand il vend)
+      allow update: if patron()
+        || (membre() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock']));
+    }
+
+    // prix d'achat : patron seulement
+    match /achats/{id} {
+      allow read, write: if patron();
+    }
+
+    match /clients/{id} {
+      allow read, create, update: if membre();
+      allow delete: if patron();
+    }
+
+    match /factures/{id} {
+      allow read, create, update: if membre();
+      allow delete: if patron();
+    }
+
+    // caisse : l'employé peut seulement ajouter un encaissement
+    match /mouvements/{id} {
+      allow create: if patron() || (membre() && request.resource.data.type == 'entree');
+      allow read, update, delete: if patron();
+    }
+  }
+}
