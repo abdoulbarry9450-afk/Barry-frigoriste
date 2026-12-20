@@ -49,7 +49,7 @@ dialog{max-height:92vh;overflow:auto;border:0;border-radius:16px;padding:20px;wi
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#111;color:#fff;padding:12px 20px;border-radius:12px;display:none;z-index:9}
 .scroll{overflow-x:auto}
 @media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute)}.stack td:empty{display:none}}
-@media print{header,nav,.np{display:none}main{padding:0}.inv{border:0}}
+@media print{header,nav,.np,main,#toast{display:none!important}body{background:#fff}dialog{position:static;max-height:none;overflow:visible;width:auto;padding:0;margin:0;background:#fff}dialog::backdrop{display:none}.inv{border:0;padding:0}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -65,6 +65,7 @@ dialog{max-height:92vh;overflow:auto;border:0;border-radius:16px;padding:20px;wi
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script>
 {
 const CATS=['Congélateurs','Climatiseurs','Compresseurs','Pièces détachées'];
@@ -256,7 +257,7 @@ function debiteurs(){
 
 // ---------- VENTE ----------
 const TYPES=[['produit','Vente'],['reparation','Réparation'],['installation','Installation']];
-const newLine=()=>({type:'produit',ref:'',nom:'',qte:1,prix:0});
+const newLine=()=>({type:'produit',ref:'',nom:'',qte:1,prix:0,etat:'neuf',gar:'',garU:'m'});
 function vente(){
   if(!cart.length)cart=[newLine()];
   const ed=editId&&byId('factures',editId);
@@ -269,6 +270,8 @@ function vente(){
   ${cart.map((l,i)=>`<div class="row" style="border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:10px">
     <div style="flex:0 1 150px"><label>${i+1}. Type</label><select data-l="${i}" data-f="type">${TYPES.map(([v,t])=>`<option value="${v}" ${l.type===v?'selected':''}>${t}</option>`).join('')}</select></div>
     ${l.type==='produit'?`<div style="flex:2 1 220px"><label>Produit</label><select data-l="${i}" data-f="ref"><option value="">— choisir —</option>${opts.replace(`value="${l.ref}"`,`value="${l.ref}" selected`)}</select></div><div style="flex:2 1 220px"><label>Description</label><input data-l="${i}" data-f="desc" value="${esc(l.desc||'')}" placeholder="Ex : 300 L blanc, n° de série…"></div>`:`<div style="flex:2 1 220px"><label>Description</label><input data-l="${i}" data-f="nom" value="${esc(l.nom)}" placeholder="Ex : recharge gaz climatiseur"></div>`}
+    ${l.type==='produit'?`<div style="flex:0 1 120px"><label>État</label><select data-l="${i}" data-f="etat"><option value="neuf" ${l.etat!=='occasion'?'selected':''}>Neuf</option><option value="occasion" ${l.etat==='occasion'?'selected':''}>Occasion</option></select></div>`:''}
+    <div style="flex:0 1 150px"><label>Garantie</label><div style="display:flex;gap:4px"><input type="number" min="0" inputmode="numeric" data-l="${i}" data-f="gar" value="${l.gar||''}" placeholder="0" style="flex:1"><select data-l="${i}" data-f="garU" style="flex:1.3"><option value="j" ${l.garU==='j'?'selected':''}>jours</option><option value="m" ${l.garU!=='j'?'selected':''}>mois</option></select></div></div>
     <div style="flex:0 1 80px"><label>Qté</label><input type="number" min="1" inputmode="numeric" data-l="${i}" data-f="qte" value="${l.qte}"></div>
     <div style="flex:1 1 130px"><label>Prix unitaire</label><input type="number" min="0" inputmode="numeric" data-l="${i}" data-f="prix" value="${l.prix||''}"></div>
     <div style="flex:1 1 130px;text-align:right"><label>Montant</label><b id="st${i}" style="display:block;font-size:18px;padding:8px 0">${gnf(l.qte*l.prix)}</b></div>
@@ -277,8 +280,7 @@ function vente(){
   <button class="p" data-act="addline" style="width:100%">+ Ajouter un autre article</button></div>
   <div class="box"><div class="tot">Total : <span id="v_tot">0 GNF</span></div>
    ${ed?`<p style="text-align:right">Déjà payé : <b>${gnf(paid(ed))}</b></p>`:''}
-   <div class="row"><div><label for="v_paye">${ed?'Nouveau paiement maintenant':'Montant payé maintenant'}</label><input id="v_paye" type="number" min="0" inputmode="numeric" placeholder="${ed?'0':'Tout payé'}"></div>
-   <div><label for="v_gar">Garantie (mois)</label><input id="v_gar" type="number" min="0" inputmode="numeric" placeholder="0" value="${vgar||''}"></div></div>
+   <div class="row"><div><label for="v_paye">${ed?'Nouveau paiement maintenant':'Montant payé maintenant'}</label><input id="v_paye" type="number" min="0" inputmode="numeric" placeholder="${ed?'0':'Tout payé'}"></div></div>
    <p class="mute" id="v_reste"></p>
    <button class="a" data-act="encaisser" style="width:100%;font-size:20px;min-height:56px;margin-top:8px">${ed?'Enregistrer les modifications':'Valider et faire la facture'}</button>
    ${ed?'<button data-act="cancelEdit" style="width:100%;margin-top:8px">Annuler la modification</button>':''}
@@ -308,7 +310,7 @@ async function encaisser(){
   for(const l of lignes)if(l.type==='produit'&&l.ref)delta[l.ref]=(delta[l.ref]||0)-l.qte;
   const n=ed?ed.num:S.factures.reduce((a,f)=>Math.max(a,+f.num||0),0)+1;
   const pays=[...(ed?.paiements||[]),...(paye>0?[{date:today(),montant:paye}]:[])];
-  const f={...(ed||{}),id:ed?ed.id:uid(),num:n,date:ed?ed.date:today(),client:cli,lignes:lignes.map(l=>({type:l.type,ref:l.ref,nom:l.nom,desc:(l.desc||'').trim(),qte:+l.qte,prix:+l.prix})),total,garantie:+$('v_gar').value||0,paiements:pays};
+  const f={...(ed||{}),id:ed?ed.id:uid(),num:n,date:ed?ed.date:today(),client:cli,lignes:lignes.map(l=>({type:l.type,ref:l.ref,nom:l.nom,desc:(l.desc||'').trim(),etat:l.type==='produit'?(l.etat||'neuf'):'',gar:+l.gar||0,garU:l.garU==='j'?'j':'m',qte:+l.qte,prix:+l.prix})),total,garantie:ed?.garantie||0,paiements:pays};
   if(ed)f.modifie=today();
   await save('factures',f);
   for(const [r,d] of Object.entries(delta)){const p=byId('produits',r);if(p&&d)await save('produits',{...p,stock:p.stock+d})}
@@ -319,6 +321,57 @@ function editInv(id){
   const f=byId('factures',id);editId=id;vcli=f.client||'';vgar=f.garantie||'';
   cart=f.lignes.map(l=>({...l}));close();go('vente');
 }
+
+// ---------- GARANTIES ----------
+const addJ=(d,n)=>{const x=new Date(d+'T12:00');x.setDate(x.getDate()+n);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')};
+const garFin=(f,l)=>l.gar?(l.garU==='j'?addJ(f.date,+l.gar):addM(f.date,+l.gar)):'';
+const garTxt=(f,l)=>l.gar?`Garantie ${l.gar} ${l.garU==='j'?'jour'+(l.gar>1?'s':''):'mois'} (jusqu'au ${fdate(garFin(f,l))})`:'';
+const ligneInfo=(f,l)=>[l.nom&&l.desc?l.desc:'',l.type==='produit'&&l.etat==='occasion'?'Occasion':l.type==='produit'&&l.etat==='neuf'?'Neuf':'',garTxt(f,l)].filter(Boolean).join(' · ');
+const T_LIB={produit:'Vente : ',reparation:'Réparation : ',installation:'Installation : '};
+function garEnCours(cid){const t=today(),o=[];for(const f of S.factures.filter(f=>f.client===cid)){for(const l of f.lignes){const e=garFin(f,l);if(e&&e>=t)o.push({f,l,e})}if(f.garantie){const e=addM(f.date,f.garantie);if(e>=t)o.push({f,l:{nom:'Toute la facture'},e})}}return o.sort((a,b)=>a.e.localeCompare(b.e))}
+
+// ---------- PDF + WHATSAPP ----------
+const nb=n=>Math.round(+n||0).toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g,' ')+' GNF';
+function makePdf(f){
+  const {jsPDF}=window.jspdf,d=new jsPDF({unit:'mm',format:'a4'}),c=byId('clients',f.client),W=210,M=16;let y=18;
+  d.setFillColor(11,79,168);d.roundedRect(M,y-6,14,14,3,3,'F');d.setDrawColor(255);d.setLineWidth(.9);
+  [[0,-5,0,5],[-4.3,-2.5,4.3,2.5],[-4.3,2.5,4.3,-2.5]].forEach(([a,b,e,g])=>d.line(M+7+a,y+1+b,M+7+e,y+1+g));d.setFillColor(240,122,26);d.circle(M+7,y+1,1.5,'F');
+  d.setTextColor(11,79,168);d.setFont('helvetica','bold');d.setFontSize(18);d.text('Barry Frigoriste',M+18,y+1);
+  d.setTextColor(30);d.setFont('helvetica','normal');d.setFontSize(10);d.text('Matoto Déviation, Conakry',M+18,y+6);d.text('Vente · Réparation · Installation',M+18,y+10.5);
+  d.setFont('helvetica','bold');d.setFontSize(13);d.text('FACTURE N° '+f.num,W-M,y,{align:'right'});d.setFont('helvetica','normal');d.setFontSize(10);d.text('Date : '+fdate(f.date),W-M,y+6,{align:'right'});
+  if(f.modifie)d.text('Modifiée le '+fdate(f.modifie),W-M,y+10.5,{align:'right'});
+  y+=17;d.setDrawColor(11,79,168);d.setLineWidth(.8);d.line(M,y,W-M,y);y+=9;
+  d.setFont('helvetica','bold');d.setFontSize(11);d.text('Client :',M,y);d.setFont('helvetica','normal');d.text((c?.nom||'Client de passage')+(c?.tel?' — '+c.tel:''),M+16,y);y+=10;
+  const X={q:110,pu:152,m:W-M};
+  const head=()=>{d.setFont('helvetica','bold');d.setFontSize(9.5);d.text('Désignation',M,y);d.text('Qté',X.q,y,{align:'right'});d.text('P.U.',X.pu,y,{align:'right'});d.text('Montant',X.m,y,{align:'right'});y+=3;d.setDrawColor(200);d.setLineWidth(.3);d.line(M,y,W-M,y);y+=6};
+  head();
+  for(const l of f.lignes){
+    const t=d.setFont('helvetica','normal').setFontSize(10.5).splitTextToSize(T_LIB[l.type]+(l.nom||l.desc),86);
+    const inf=ligneInfo(f,l),ti=inf?d.setFontSize(8.5).splitTextToSize(inf,86):[];
+    const h=t.length*5+ti.length*4+4;if(y+h>270){d.addPage();y=20;head()}
+    d.setFontSize(10.5);d.setTextColor(20);d.text(t,M,y);d.text(String(l.qte),X.q,y,{align:'right'});d.text(nb(l.prix),X.pu,y,{align:'right'});d.text(nb(l.qte*l.prix),X.m,y,{align:'right'});
+    if(ti.length){d.setFontSize(8.5);d.setTextColor(95);d.text(ti,M,y+t.length*5-0.5)}
+    y+=h;d.setDrawColor(225);d.line(M,y-4.6,W-M,y-4.6);d.setTextColor(20);
+  }
+  if(y>245){d.addPage();y=20}
+  y+=4;const r=reste(f);d.setFont('helvetica','bold');d.setFontSize(13);d.text('Total : '+nb(f.total),X.m,y,{align:'right'});
+  d.setFont('helvetica','normal');d.setFontSize(11);d.text('Payé : '+nb(paid(f)),X.m,y+7,{align:'right'});
+  d.setFont('helvetica','bold');if(r){d.setTextColor(198,40,40);d.text('Reste à payer : '+nb(r),X.m,y+14,{align:'right'})}else{d.setTextColor(23,138,74);d.text('Facture réglée',X.m,y+14,{align:'right'})}
+  d.setTextColor(30);d.setFont('helvetica','normal');y+=24;
+  if(f.garantie){d.setFontSize(10);d.text(`Garantie : ${f.garantie} mois (jusqu'au ${fdate(addM(f.date,f.garantie))})`,M,y);y+=8}
+  d.setFontSize(9);d.setTextColor(110);d.text('Merci de votre confiance !',W/2,Math.max(y+6,282),{align:'center'});
+  return d;
+}
+async function sendPdf(id){
+  const f=byId('factures',id);if(!window.jspdf)return toast('PDF pas encore prêt : ouvrez l\'appli une fois avec internet');
+  const name='Facture-'+f.num+'-Barry-Frigoriste.pdf',blob=makePdf(f).output('blob'),file=new File([blob],name,{type:'application/pdf'});
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Facture N° '+f.num});return}}catch(e){if(e.name==='AbortError')return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();toast('PDF enregistré dans Téléchargements : joignez-le dans WhatsApp');
+}
+function waNum(t){let d=(t||'').replace(/\D/g,'');if(d.startsWith('00'))d=d.slice(2);if(d.length===9)d='224'+d;return d}
+function waLink(f){const c=byId('clients',f.client),n=waNum(c?.tel);
+  const msg=`Bonjour${c?.nom?' '+c.nom:''},\nvoici votre facture N° ${f.num} du ${fdate(f.date)} – Barry Frigoriste (Matoto Déviation).\n\n${f.lignes.map(l=>`- ${T_LIB[l.type]}${l.nom||l.desc} x${l.qte} : ${nb(l.qte*l.prix)}`+(garTxt(f,l)?` (${garTxt(f,l)})`:'')).join('\n')}\n\nTotal : ${nb(f.total)}\nPayé : ${nb(paid(f))}${reste(f)?`\nReste à payer : ${nb(reste(f))}`:''}\nMerci de votre confiance !`;
+  return 'https://wa.me/'+n+'?text='+encodeURIComponent(msg)}
 
 // ---------- FACTURES ----------
 function factures(){
@@ -333,11 +386,11 @@ function showInv(id){
   const T={produit:'Vente : ',reparation:'Réparation : ',installation:'Installation : '};
   dlg(`<div class="inv" id="invoice"><div class="hd"><div><b style="font-size:22px;color:#0b4fa8">Barry Frigoriste</b><br>Matoto Déviation, Conakry<br><small>Vente · Réparation · Installation</small></div><div style="text-align:right"><b>FACTURE N° ${f.num}</b><br>Date : ${fdate(f.date)}${f.modifie?`<br><small>Modifiée le ${fdate(f.modifie)}</small>`:''}</div></div>
   <p><b>Client :</b> ${esc(c?.nom||'Client de passage')}${c?.tel?' — '+esc(c.tel):''}</p>
-  <table><thead><tr><th>Désignation</th><th class="n">Qté</th><th class="n">P.U.</th><th class="n">Montant</th></tr></thead><tbody>${f.lignes.map(l=>`<tr><td>${T[l.type]}${esc(l.nom||l.desc)}${l.nom&&l.desc?`<br><small style="color:#555">${esc(l.desc)}</small>`:''}</td><td class="n">${l.qte}</td><td class="n">${gnf(l.prix)}</td><td class="n">${gnf(l.qte*l.prix)}</td></tr>`).join('')}</tbody></table>
+  <table><thead><tr><th>Désignation</th><th class="n">Qté</th><th class="n">P.U.</th><th class="n">Montant</th></tr></thead><tbody>${f.lignes.map(l=>`<tr><td>${T[l.type]}${esc(l.nom||l.desc)}${ligneInfo(f,l)?`<br><small style="color:#555">${esc(ligneInfo(f,l))}</small>`:''}</td><td class="n">${l.qte}</td><td class="n">${gnf(l.prix)}</td><td class="n">${gnf(l.qte*l.prix)}</td></tr>`).join('')}</tbody></table>
   <p style="text-align:right;font-size:18px"><b>Total : ${gnf(f.total)}</b><br>Payé : ${gnf(paid(f))}<br>${r?`<b style="color:#c62828">Reste à payer : ${gnf(r)}</b>`:'<b style="color:#178a4a">Facture réglée</b>'}</p>
   ${f.garantie?`<p>Garantie : ${f.garantie} mois (jusqu'au ${fdate(addM(f.date,f.garantie))})</p>`:''}
   <p style="text-align:center;font-size:13px;color:#555">Merci de votre confiance !</p></div>
-  <div class="row np" style="margin-top:12px"><button class="p" data-act="print">Imprimer</button><button class="a" data-act="editinv" data-id="${f.id}">Modifier</button><button data-act="copy" data-id="${f.id}">Copier le texte (WhatsApp)</button><button data-act="close">Fermer</button></div>`);
+  <div class="row np" style="margin-top:12px"><button class="p" data-act="print">Imprimer</button><button class="p" data-act="pdf" data-id="${f.id}">Envoyer en PDF</button><a class="btn" href="${esc(waLink(f))}" target="_blank" rel="noopener" style="background:#1f9d55;color:#fff;border-color:#1f9d55;text-align:center;text-decoration:none;display:flex;align-items:center;justify-content:center">WhatsApp au client</a><button class="a" data-act="editinv" data-id="${f.id}">Modifier</button><button data-act="close">Fermer</button></div>`);
 }
 const addM=(d,m)=>{const x=new Date(d+'T12:00');x.setMonth(x.getMonth()+m);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')};
 function invText(f){const c=byId('clients',f.client);return `*Barry Frigoriste* – Matoto Déviation\nFacture N° ${f.num} du ${fdate(f.date)}\nClient : ${c?.nom||'Client de passage'}\n\n${f.lignes.map(l=>`- ${[l.nom,l.desc].filter(Boolean).join(' – ')} x${l.qte} : ${gnf(l.qte*l.prix)}`).join('\n')}\n\nTotal : ${gnf(f.total)}\nPayé : ${gnf(paid(f))}${reste(f)?`\nReste : ${gnf(reste(f))}`:''}\nMerci !`}
@@ -363,7 +416,8 @@ function cliDlg(id){
   <label for="c_tel">Téléphone</label><input id="c_tel" type="tel" inputmode="tel" value="${esc(c.tel)}" placeholder="6xx xx xx xx">
   <label for="c_adr">Quartier / adresse</label><input id="c_adr" value="${esc(c.adresse)}">
   <label style="display:flex;gap:10px;align-items:center;margin-top:14px"><input type="checkbox" id="c_tech" style="width:24px;min-height:24px" ${c.tech?'checked':''}> Technicien / revendeur (prix technicien)</label>
-  ${fs.length?`<h3>Historique</h3><table><tbody>${fs.map(f=>`<tr><td>N° ${f.num} · ${fdate(f.date)}<br><span class="mute">${f.lignes.map(l=>esc(l.nom)).join(', ')}${f.garantie?` · garantie jusqu'au ${fdate(addM(f.date,f.garantie))}`:''}</span></td><td class="n">${gnf(f.total)}${reste(f)?`<br><span class="tag r">Doit ${gnf(reste(f))}</span>`:''}</td></tr>`).join('')}</tbody></table>`:''}
+  ${id&&garEnCours(id).length?`<h3>Garanties en cours</h3><table><tbody>${garEnCours(id).map(g=>`<tr><td>${esc(g.l.nom||g.l.desc)}${g.l.etat==='occasion'?' (occasion)':''}<br><span class="mute">Facture N° ${g.f.num}</span></td><td class="n"><span class="tag">jusqu'au ${fdate(g.e)}</span></td></tr>`).join('')}</tbody></table>`:''}
+  ${fs.length?`<h3>Historique</h3><table><tbody>${fs.map(f=>`<tr><td>N° ${f.num} · ${fdate(f.date)}<br><span class="mute">${f.lignes.map(l=>esc(l.nom||l.desc)).join(', ')}${f.garantie?` · garantie jusqu'au ${fdate(addM(f.date,f.garantie))}`:''}</span></td><td class="n">${gnf(f.total)}${reste(f)?`<br><span class="tag r">Doit ${gnf(reste(f))}</span>`:''}</td></tr>`).join('')}</tbody></table>`:''}
   <div class="row" style="margin-top:12px"><button class="p" data-act="clisave" data-id="${id||''}">Enregistrer</button><button data-act="close">Fermer</button>${id&&!fs.length&&isP()?`<button class="d" data-act="clidel" data-id="${id}">Supprimer</button>`:''}</div>`);
 }
 
@@ -487,7 +541,7 @@ document.addEventListener('click',async e=>{
   if(a==='inv')showInv(id);
   if(a==='pay')payDlg(id);
   if(a==='print'){try{window.print()}catch(x){}toast("Si rien ne s'ouvre : ouvrez l'application en plein écran puis Imprimer")}
-  if(a==='copy'){try{await navigator.clipboard.writeText(invText(byId('factures',id)));toast('Copié ! Collez-le dans WhatsApp')}catch(x){toast('Copie impossible sur cet appareil')}}
+  if(a==='pdf')sendPdf(id);
   if(a==='paysave'){const f=byId('factures',id),m=Math.min(+$('p_m').value||0,reste(f));if(m<=0)return toast('Montant invalide');await save('factures',{...f,paiements:[...(f.paiements||[]),{date:today(),montant:m}]});await save('mouvements',{id:uid(),date:today(),type:'entree',cat:'Paiement client',libelle:'Paiement facture N° '+f.num,montant:m});close();toast('Paiement enregistré')}
   if(a==='newclient')cliDlg();
   if(a==='cli')cliDlg(id);
