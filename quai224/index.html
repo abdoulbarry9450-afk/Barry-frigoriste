@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Quai 224</title>
+<meta name="claude:search" content="Logiciel de gestion de transit en français. On y suit les conteneurs, les marchandises, les clients, l'argent reçu, les dépenses et ce qui reste, avec des alertes, une saisie rapide en une phrase, des messages WhatsApp prêts, une estimation de prix et des rapports. Conteneurs dessinés en tôle colorée. Autres noms : gestion de conteneurs, logiciel de transitaire, groupage.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0a4f8f">
+<meta name="apple-mobile-web-app-title" content="Quai 224">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@600;700&family=Saira:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav id="nav" aria-label="Menu principal"></nav>
+<div id="page">
+  <div class="warn" id="warn" hidden>Ce navigateur refuse d'enregistrer. Ce que tu notes sera perdu en fermant la page.</div>
+  <div class="demo" id="demo" hidden><span>Exemples : ces clients, conteneurs, montants et taux sont inventés.</span><button type="button" data-a="clear">Effacer les exemples</button></div>
+  <main id="main" tabindex="-1"></main>
+</div>
+<dialog id="dlg" aria-labelledby="dt"><h2 id="dt"></h2><form id="fm" novalidate><div id="ff"></div><p class="err" id="fe" role="alert"></p><div class="act" id="fa"></div></form></dialog>
+<div id="toast" role="status" hidden><span></span><button type="button" data-a="undo">Annuler</button></div>
+<script src="calculs.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
