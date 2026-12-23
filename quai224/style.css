@@ -1,3 +1,6 @@
+@font-face{font-family:Saira;font-weight:400 600;font-display:swap;src:url(saira.woff2)}
+@font-face{font-family:'Saira Condensed';font-weight:600;font-display:swap;src:url(sc6.woff2)}
+@font-face{font-family:'Saira Condensed';font-weight:700;font-display:swap;src:url(sc7.woff2)}
 :root{color-scheme:light dark;
 --bg:light-dark(#fff,#0f1518);--ink:light-dark(#10202b,#eaf0f2);--soft:light-dark(#53626c,#a3b1b9);--line:light-dark(#d5dbdf,#2c383f);--edge:light-dark(#8a979f,#5b6b74);
 --sea:light-dark(#0a4f8f,#0b3d6d);--act:light-dark(#0a4f8f,#8cc4f5);--on:light-dark(#fff,#0b2036);--in:light-dark(#0a6b4b,#6fd3aa);--out:light-dark(#b3301c,#ff9a86);--empty:light-dark(#e6eaec,#222d33);--sun:#f0a51f;
