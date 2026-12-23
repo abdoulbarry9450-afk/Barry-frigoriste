@@ -34,6 +34,14 @@ const due=(db,kid,cid)=>{const it=db.items.filter(x=>x.kid===kid&&x.cid===cid&&x
  if(cs.size===1){const c=it[0].c,p=it.reduce((s,x)=>s+x.a,0),d=Math.round((p-pay.reduce((s,x)=>s+x.a,0))*100)/100;return{a:d,c,g:Math.round(d*(total(it)/p))}}
  const d=Math.round(total(it)-total(pay));return{a:d,c:'GNF',g:d}};
 const dues=(db,f=()=>true)=>{const seen=new Set(),out=[];for(const x of db.items){const k=x.kid+'|'+x.cid;if(!x.kid||seen.has(k)||!f(x))continue;seen.add(k);const d=due(db,x.kid,x.cid);if(d&&d.a>0)out.push({kid:x.kid,cid:x.cid,...d})}return out};
+// Paiements reçus pour un conteneur sans qu'on sache quel client a payé (pas de nom, ou un nom sans marchandise ici).
+const loose=(db,cid)=>db.mvs.filter(m=>m.t==='in'&&m.cid===cid&&!(m.kid&&due(db,m.kid,cid)));
+// Ce qui reste à encaisser : les prix non payés, moins l'argent reçu sans nom. Sans ça, ce même argent serait compté deux fois.
+const owed=(db,cid)=>{const priced=db.items.filter(i=>i.cid===cid&&i.a>0);if(!priced.length)return 0;
+ return Math.max(0,dues(db,x=>x.cid===cid).reduce((s,d)=>s+d.g,0)+total(priced.filter(i=>!i.kid))-total(loose(db,cid)))};
+// Si une seule combinaison de dettes fait exactement le montant reçu, on la propose. Sinon, rien.
+const guess=(ds,m)=>{const l=ds.filter(d=>d.c===m.c);if(!l.length||l.length>12)return[];let hit=null;
+ for(let b=1;b<2**l.length;b++){const p=l.filter((_,i)=>b>>i&1);if(Math.abs(p.reduce((s,d)=>s+d.a,0)-m.a)<.005){if(hit)return[];hit=p}}return(hit||[]).map(d=>d.kid)};
 const deadline=(db,c)=>c.arr?addDays(c.arr,c.fr):'';
 // Jours de stationnement payant : après la franchise, jusqu'à la sortie du port ou aujourd'hui.
 const over=(db,c,day)=>c.arr?Math.max(0,between(deadline(db,c),c.out||day)):0;
@@ -90,5 +98,5 @@ const clean=x=>{if(!x||typeof x!=='object'||!['conts','clients','items','mvs'].e
  return db};
 
 const empty=()=>({v:1,cfg:{...CFG},conts:[],clients:[],items:[],mvs:[]});
-globalThis.Calc={STAGES,CFG,uid,today,addDays,between,norm,num,isoKey,isoCheck,g,total,money,due,dues,deadline,over,setStage,alerts,parse,averages,price,clean,empty,parts};
+globalThis.Calc={STAGES,CFG,uid,today,addDays,between,norm,num,isoKey,isoCheck,g,total,money,due,dues,loose,owed,guess,deadline,over,setStage,alerts,parse,averages,price,clean,empty,parts};
 }

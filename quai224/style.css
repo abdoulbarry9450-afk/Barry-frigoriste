@@ -102,3 +102,5 @@ dialog::backdrop{background:#000a}dialog h2{margin-bottom:12px}
 #toast button{background:none;border-color:currentColor;color:inherit}
 @media print{:root{color-scheme:light}#nav,.demo,.noprint,#toast{display:none!important}#page{margin:0;padding:0}}
 .row>span>button{margin-left:12px}td a{color:var(--act)}
+.ask{display:grid;gap:10px;margin-top:14px;padding:14px;border-radius:6px;background:var(--sun);color:#241800}.ask button{background:#241800;border-color:#241800;color:#fff}
+.pay{display:flex;align-items:center;gap:12px}.pay button{padding-inline:12px;white-space:nowrap}.row>.pay{max-width:72%}
