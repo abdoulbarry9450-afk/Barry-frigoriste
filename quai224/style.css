@@ -79,7 +79,7 @@ section>h2{margin-bottom:12px}
 
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:0 44px}
 .fig div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
-.fig dd{font-size:22px;text-align:right}.fig .tot{border-top:2px solid var(--ink);font-weight:600}.fig .tot dd{font-size:32px}
+.fig dd{font-size:22px;text-align:right;flex:none}.fig .tot{border-top:2px solid var(--ink);font-weight:600}.fig .tot dd{font-size:32px}
 .btns{display:flex;flex-wrap:wrap;gap:10px;margin-block:12px}.btns.eq>*{flex:1}
 .stage{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:6px}
 .stage button{padding:6px;font-size:14px;line-height:1.2}.stage .past{border-color:var(--sun);border-width:2px}

@@ -89,16 +89,6 @@ const clean=x=>{if(!x||typeof x!=='object'||!['conts','clients','items','mvs'].e
  for(const m of x.mvs){if(!m||!ok(m.id,'m')||!cash(m)||!['in','out'].includes(m.t)||(m.cid&&!cs.has(m.cid)))return null;db.mvs.push({id:m.id,cid:m.cid||'',kid:ks.has(m.kid)?m.kid:'',t:m.t,a:+m.a,c:m.c,r:+m.r>0?+m.r:1,k:S(m.k),w:S(m.w),d:D(m.d),ex:!!m.ex})}
  return db};
 
-const sample=day=>{const D=n=>addDays(day,n),N=s=>s+isoKey(s),E={ex:true},db={v:1,cfg:{...CFG},conts:[],clients:[],items:[],mvs:[]};
- const K=n=>{const k={id:uid('k'),n,tel:'',note:'',...E};db.clients.push(k);return k.id};
- const [a,b,c,d,e]=['Mamadou Exemple','Aïssatou Exemple','Ibrahima Exemple','Fatou Exemple','Garage Exemple'].map(K);
- const X=(n,o,items,mvs)=>{const id=uid('c');db.conts.push({id,n,ty:'40 pieds HC',d:'',bl:'',co:'',from:'',dep:'',eta:'',arr:'',out:'',ret:'',fr:7,pen:0,st:0,docs:[],...E,...o});
-  for(const [kid,ty,ds,a,c,done] of items)db.items.push({id:uid('i'),cid:id,kid,ty,d:ds,vin:'',q:1,a,c,r:c==='GNF'?1:10000,done:!!done,...E});
-  for(const [t,who,a,c,n] of mvs)db.mvs.push({id:uid('m'),cid:id,kid:t==='in'?who:'',t,a,c,r:c==='GNF'?1:10000,k:t==='out'?who:'',w:'',d:D(n),...E})};
- const doc=CFG.docs;
- X(N('EXMU104221'),{st:3,from:'Valence',co:'Compagnie exemple',bl:'BL-EX-001',dep:D(-27),eta:D(-5),arr:D(-5),pen:900000,docs:doc.slice(0,5),d:'3 voitures et des colis'},[[a,'Véhicule','Toyota RAV4',85000000,'GNF'],[b,'Véhicule','Hyundai Tucson',4500,'EUR'],[c,'Véhicule','Toyota Corolla',60000000,'GNF']],[['in',a,60000000,'GNF',-30],['in',b,4500,'EUR',-28],['in',c,60000000,'GNF',-26],['out','Fret maritime',3200,'EUR',-27],['out','Liquidation',52000000,'GNF',-2],['out','Quittance',4000000,'GNF',-2],['out','Frais de circuit',2000000,'GNF',-2],['out','Compagnie (Bolloré)',9500000,'GNF',-2]]);
- X(N('EXMU208815'),{st:1,from:'Montréal',co:'Compagnie exemple',dep:D(-16),eta:D(6),docs:[doc[0],doc[2]],d:'2 voitures'},[[d,'Véhicule','Ford Escape',5000,'EUR'],[e,'Véhicule','Nissan Rogue',52000000,'GNF']],[['in',d,3000,'EUR',-18],['in',e,30000000,'GNF',-15],['out','Fret maritime',3100,'EUR',-16]]);
- X(N('EXMU310467'),{st:5,from:'Valence',dep:D(-75),eta:D(-52),arr:D(-51),out:D(-46),ret:D(-43),docs:[...doc],d:'Colis groupés'},[[a,'Colis','12 cartons',40000000,'GNF',1],[e,'Pièces auto','Moteurs et pneus',100000000,'GNF',1]],[['in',a,40000000,'GNF',-70],['in',e,100000000,'GNF',-60],['out','Fret maritime',30000000,'GNF',-75],['out','Liquidation',52000000,'GNF',-48],['out','Compagnie (Bolloré)',8000000,'GNF',-47],['out','Transport',5000000,'GNF',-46]]);
- return db};
-globalThis.Calc={STAGES,CFG,uid,today,addDays,between,norm,num,isoKey,isoCheck,g,total,money,due,dues,deadline,over,setStage,alerts,parse,averages,price,clean,sample,parts};
+const empty=()=>({v:1,cfg:{...CFG},conts:[],clients:[],items:[],mvs:[]});
+globalThis.Calc={STAGES,CFG,uid,today,addDays,between,norm,num,isoKey,isoCheck,g,total,money,due,dues,deadline,over,setStage,alerts,parse,averages,price,clean,empty,parts};
 }

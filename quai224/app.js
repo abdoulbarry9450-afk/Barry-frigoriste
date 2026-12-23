@@ -1,6 +1,6 @@
 // L'affichage et les formulaires. Tous les calculs sont dans calculs.js.
 {
-const {STAGES,CFG,uid,today,addDays,between,norm,num,isoCheck,g,total,money,due,dues,deadline,over,setStage,alerts,parse,averages,price,clean,sample,parts}=Calc;
+const {STAGES,CFG,uid,today,addDays,between,norm,num,isoCheck,g,total,money,due,dues,deadline,over,setStage,alerts,parse,averages,price,clean,empty,parts}=Calc;
 const $=i=>document.getElementById(i),KEY='quai224-v1',main=$('main');
 // h`...` échappe toutes les valeurs : un nom de client ne peut jamais devenir du code.
 class H{constructor(s){this.s=s}toString(){return this.s}}
@@ -15,7 +15,7 @@ const framed=self!==self.top;
 let db,broken=false,old=null,timer,form=null,ui={f:'act',q:'',kq:'',per:'all',est:null,quick:''};
 const read=()=>{try{const s=localStorage.getItem(KEY);return s?clean(JSON.parse(s)):null}catch{return null}};
 const store=()=>{try{localStorage.setItem(KEY,JSON.stringify(db));broken=false}catch{broken=true}};
-db=read()||sample(today());try{localStorage.setItem(KEY+'-t','1');localStorage.removeItem(KEY+'-t')}catch{broken=true}
+db=read()||empty();try{localStorage.setItem(KEY+'-t','1');localStorage.removeItem(KEY+'-t')}catch{broken=true}
 const cont=id=>db.conts.find(c=>c.id===id),cli=id=>db.clients.find(k=>k.id===id);
 const toast=(t,undo)=>{$('toast').firstElementChild.textContent=t;$('toast').lastElementChild.hidden=!undo;$('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>{$('toast').hidden=true},undo?9000:3500)};
 // Chaque changement passe ici : on garde l'état d'avant pour le bouton « Annuler ».
