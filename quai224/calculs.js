@@ -16,11 +16,19 @@ const addDays=(s,n)=>{const p=parts(s);return p?iso(new Date(p[0],p[1],p[2]+n)):
 const between=(a,b)=>{const x=parts(a),y=parts(b);return x&&y?Math.round((Date.UTC(...y)-Date.UTC(...x))/864e5):NaN};
 const norm=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[’`]/g,"'");
 // Montant tapé à la française : 1 500 000, 1.500.000 ou 1500,50. Le franc guinéen n'a pas de centimes.
-const num=(s,c)=>{s=String(s).replace(/\s/g,'');
+// Accepte aussi les mots : 56 millions, 18,5 millions, 18 millions 525 mille.
+const words=s=>{const D='(\\d+(?:[.,]\\d+)?)',m=new RegExp('^(?:'+D+'milliards?)?(?:'+D+'(?:millions?|m))?(?:'+D+'(?:mille|milliers?|k)(\\d{1,3})?)?$').exec(s);if(!m)return NaN;
+ const v=x=>x?+x.replace(',','.'):0;return Math.round(v(m[1])*1e9+v(m[2])*1e6+v(m[3])*1e3+v(m[4]))};
+const num=(s,c)=>{s=String(s).replace(/\s/g,'');if(/[a-z]/i.test(s)){const n=words(s.toLowerCase());return n>0&&n<1e13?n:NaN}
  if(c==='GNF'){if(!/^\d+$|^\d{1,3}([.,]\d{3})+$/.test(s))return NaN;s=s.replace(/[.,]/g,'')}
  else if(/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s))s=s.replace(/\./g,'').replace(',','.');
  else s=s.replace(',','.');
  const n=/^\d+(\.\d+)?$/.test(s)?+s:NaN;return n>0&&n<1e13?n:NaN};
+// Un montant en GNF facile à lire : 56 millions, 850 mille. Rien n'est arrondi : si le compte n'est pas rond, tous les chiffres restent.
+const NB='\u00a0',sep=n=>String(n).replace(/\B(?=(\d{3})+$)/g,'\u202f');
+const amt=n=>{if(n<0)return'−'+amt(-n);const u=(d,w)=>{const t=n/(d/10);return sep(Math.floor(t/10))+(t%10?','+t%10:'')+NB+w+(n>=2*d?'s':'')};
+ if(n>=1e9&&n%1e8===0)return u(1e9,'milliard');if(n>=1e6&&n%1e5===0)return u(1e6,'million');if(n%1000||n<2000)return sep(n);
+ const M=Math.floor(n/1e6),k=n%1e6/1000;return(M?sep(M)+NB+'million'+(M>1?'s':'')+' ':'')+k+NB+'mille'};
 // Clé de contrôle ISO 6346 : le dernier chiffre d'un numéro de conteneur se calcule à partir des dix autres signes.
 const isoKey=s=>{let t=0;for(let i=0;i<10;i++){const c=s[i];let v;if(/\d/.test(c))v=+c;else{v=c.charCodeAt(0)-55;v+=v>=31?3:v>=21?2:v>=11?1:0}t+=v*2**i}return t%11%10};
 const isoCheck=s=>{s=s.toUpperCase().replace(/[\s-]/g,'');if(!/^[A-Z]{4}\d{7}$/.test(s))return null;return isoKey(s)===+s[10]};
@@ -98,5 +106,5 @@ const clean=x=>{if(!x||typeof x!=='object'||!['conts','clients','items','mvs'].e
  return db};
 
 const empty=()=>({v:1,cfg:{...CFG},conts:[],clients:[],items:[],mvs:[]});
-globalThis.Calc={STAGES,CFG,uid,today,addDays,between,norm,num,isoKey,isoCheck,g,total,money,due,dues,loose,owed,guess,deadline,over,setStage,alerts,parse,averages,price,clean,empty,parts};
+globalThis.Calc={STAGES,CFG,uid,today,addDays,between,norm,num,isoKey,isoCheck,g,total,amt,money,due,dues,loose,owed,guess,deadline,over,setStage,alerts,parse,averages,price,clean,empty,parts};
 }
